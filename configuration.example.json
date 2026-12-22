@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "theme": "mwt",
+  "key_mappings": {
+    "global": {
+      "quit": [
+        "Ctrl+q",
+        "Ctrl+c"
+      ]
+    },
+    "viewer": {
+      "quit": [
+        "q"
+      ],
+      "show_help": [
+        "?",
+        "F1"
+      ],
+      "choose_theme": [
+        "T",
+        "F2"
+      ],
+      "move_up": [
+        "Up",
+        "k"
+      ],
+      "move_down": [
+        "Down",
+        "j"
+      ],
+      "page_up": [
+        "PageUp",
+        "b"
+      ],
+      "page_down": [
+        "PageDown",
+        "f"
+      ],
+      "first_row": [
+        "Home",
+        "g"
+      ],
+      "last_row": [
+        "End",
+        "G"
+      ],
+      "toggle_table": [
+        "t"
+      ],
+      "back": [
+        "Esc"
+      ],
+      "scroll_left": [
+        "Shift+Left"
+      ],
+      "scroll_right": [
+        "Shift+Right"
+      ],
+      "reset_scroll": [
+        "r"
+      ],
+      "expand_depth_0": [
+        "0"
+      ],
+      "expand_depth_1": [
+        "1"
+      ],
+      "expand_depth_2": [
+        "2"
+      ],
+      "expand_depth_3": [
+        "3"
+      ],
+      "expand_depth_4": [
+        "4"
+      ],
+      "expand_depth_5": [
+        "5"
+      ],
+      "expand_depth_6": [
+        "6"
+      ],
+      "expand_depth_7": [
+        "7"
+      ],
+      "expand_depth_8": [
+        "8"
+      ],
+      "expand_depth_9": [
+        "9"
+      ]
+    },
+    "tree": {
+      "collapse": [
+        "Left",
+        "h"
+      ],
+      "expand": [
+        "Right",
+        "l"
+      ],
+      "toggle_node": [
+        "Space",
+        "Enter"
+      ],
+      "expand_all": [
+        "e"
+      ],
+      "collapse_all": [
+        "c"
+      ]
+    },
+    "table": {
+      "scroll_left": [
+        "Left",
+        "h"
+      ],
+      "scroll_right": [
+        "Right",
+        "l"
+      ],
+      "inspect_row": [
+        "Enter"
+      ]
+    },
+    "theme_picker": {
+      "cancel": [
+        "Esc",
+        "F2"
+      ],
+      "confirm": [
+        "Enter"
+      ],
+      "move_up": [
+        "Up"
+      ],
+      "move_down": [
+        "Down"
+      ],
+      "first_row": [
+        "Home"
+      ],
+      "last_row": [
+        "End"
+      ],
+      "page_up": [
+        "PageUp"
+      ],
+      "page_down": [
+        "PageDown"
+      ],
+      "filter_backspace": [
+        "Backspace"
+      ],
+      "filter_text": [
+        "<text>"
+      ]
+    },
+    "help": {
+      "close_help": [
+        "<any>"
+      ]
+    }
+  },
+  "mouse_mappings": {
+    "tree": {
+      "select_row": [
+        "LeftClick"
+      ],
+      "toggle_node": ["LeftDoubleClick"],
+      "toggle_table": ["Shift+LeftClick"],
+      "toggle_triangle": [
+        "LeftClickTriangle"
+      ],
+      "move_up": [
+        "ScrollUp"
+      ],
+      "move_down": [
+        "ScrollDown"
+      ],
+      "scroll_left": [
+        "ScrollLeft"
+      ],
+      "scroll_right": [
+        "ScrollRight"
+      ]
+    },
+    "table": {
+      "select_row": [
+        "LeftClick"
+      ],
+      "toggle_table": [
+        "Shift+LeftClick"
+      ],
+      "move_up": [
+        "ScrollUp"
+      ],
+      "move_down": [
+        "ScrollDown"
+      ],
+      "scroll_left": [
+        "ScrollLeft"
+      ],
+      "scroll_right": [
+        "ScrollRight"
+      ],
+      "inspect_row": []
+    },
+    "theme_picker": {
+      "select_row": [
+        "LeftClick"
+      ],
+      "move_up": [
+        "ScrollUp"
+      ],
+      "move_down": [
+        "ScrollDown"
+      ],
+      "confirm": []
+    },
+    "help": {
+      "close_help": []
+    }
+  },
+  "mouse": {
+    "double_click_ms": 500,
+    "scroll_rows": 3
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "project": "MWT JSON Viewer",
+  "active": true,
+  "version": 1,
+  "users": [
+    {"id": 1, "name": "Ada Lovelace", "role": "admin", "active": true, "contact": {"email": "ada@mwt.example", "city": "London"}},
+    {"id": 2, "name": "Grace Hopper", "role": "editor", "active": false, "contact": {"email": "grace@mwt.example", "city": "New York"}},
+    {"id": 3, "name": "雪", "role": "reader", "active": true, "contact": null}
+  ],
+  "mixed": [42, "hello", null, {"nested": [1, 2, 3]}],
+  "empty": {},
+  "tags": ["rust", "terminal", "json"]
+}

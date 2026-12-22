@@ -1,0 +1,39 @@
+[package]
+name = "mwt-jv"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.88"
+description = "Machines With Thoughts JSON Viewer — an interactive JSON terminal viewer"
+license = "MIT"
+repository = "https://forgejo.tam.net/tamclaw/mwt-jv"
+readme = "README.md"
+keywords = ["json", "terminal", "tui", "viewer", "table"]
+categories = ["command-line-utilities", "visualization"]
+publish = ["crates-io"]
+include = [
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/build.rs",
+    "/src/**",
+    "/LICENSE",
+    "/README.md",
+    "/configuration.example.json",
+    "/examples/demo.json",
+    "/themes/NOTICE.md",
+    "/themes/LICENSE-Gogh-MIT",
+    "/docs/screenshots/*.png",
+]
+
+[dependencies]
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
+crossterm = "0.29"
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+serde = { version = "1", features = ["derive"] }
+unicode-width = "0.2"
+
+[build-dependencies]
+time = "0.3"
+
+[profile.release]
+lto = "thin"
+strip = true

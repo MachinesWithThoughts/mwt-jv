@@ -1,0 +1,391 @@
+use serde_json::Value;
+
+#[derive(Debug)]
+pub struct Node {
+    pub key: Option<String>,
+    pub pointer: String,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
+    pub depth: usize,
+    pub line: usize,
+    pub end_line: usize,
+    pub comma: bool,
+}
+
+pub struct Document {
+    pub value: Value,
+    pub nodes: Vec<Node>,
+    pub lines: usize,
+}
+
+impl Document {
+    pub fn new(value: Value) -> Self {
+        let mut nodes = Vec::new();
+        let mut line = 1;
+        Self::visit(
+            &value,
+            None,
+            String::new(),
+            None,
+            0,
+            false,
+            &mut line,
+            &mut nodes,
+        );
+        Self {
+            value,
+            nodes,
+            lines: line,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn visit(
+        value: &Value,
+        key: Option<String>,
+        pointer: String,
+        parent: Option<usize>,
+        depth: usize,
+        comma: bool,
+        line: &mut usize,
+        nodes: &mut Vec<Node>,
+    ) -> usize {
+        let id = nodes.len();
+        nodes.push(Node {
+            key,
+            pointer: pointer.clone(),
+            parent,
+            children: vec![],
+            depth,
+            line: *line,
+            end_line: *line,
+            comma,
+        });
+        let children: Vec<_> = match value {
+            Value::Object(map) => map
+                .iter()
+                .map(|(k, v)| (Some(k.clone()), k.clone(), v))
+                .collect(),
+            Value::Array(items) => items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (None, i.to_string(), v))
+                .collect(),
+            _ => vec![],
+        };
+        let len = children.len();
+        for (i, (key, token, child)) in children.into_iter().enumerate() {
+            *line += 1;
+            let escaped = token.replace('~', "~0").replace('/', "~1");
+            let child_id = Self::visit(
+                child,
+                key,
+                format!("{pointer}/{escaped}"),
+                Some(id),
+                depth + 1,
+                i + 1 < len,
+                line,
+                nodes,
+            );
+            nodes[id].children.push(child_id);
+        }
+        if len > 0 {
+            *line += 1;
+        }
+        nodes[id].end_line = *line;
+        id
+    }
+
+    pub fn value(&self, id: usize) -> &Value {
+        self.value
+            .pointer(&self.nodes[id].pointer)
+            .expect("indexed JSON pointer")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeRow {
+    pub id: usize,
+    pub closing: bool,
+}
+
+pub fn visible_rows(doc: &Document, collapsed: &std::collections::HashSet<usize>) -> Vec<TreeRow> {
+    fn walk(
+        doc: &Document,
+        collapsed: &std::collections::HashSet<usize>,
+        id: usize,
+        rows: &mut Vec<TreeRow>,
+    ) {
+        rows.push(TreeRow { id, closing: false });
+        if !collapsed.contains(&id) && !doc.nodes[id].children.is_empty() {
+            for child in &doc.nodes[id].children {
+                walk(doc, collapsed, *child, rows);
+            }
+            rows.push(TreeRow { id, closing: true });
+        }
+    }
+    let mut rows = vec![];
+    walk(doc, collapsed, 0, &mut rows);
+    rows
+}
+
+pub struct TableData {
+    pub headers: Vec<String>,
+    pub sub_headers: Vec<Option<Vec<String>>>,
+    pub rows: Vec<Vec<String>>,
+    pub node_ids: Vec<usize>,
+}
+
+impl TableData {
+    pub fn new(doc: &Document, id: usize) -> Self {
+        let node = &doc.nodes[id];
+        match doc.value(id) {
+            Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_object) => {
+                let mut keys = Vec::new();
+                for item in items {
+                    for key in item.as_object().unwrap().keys() {
+                        if !keys.contains(key) {
+                            keys.push(key.clone());
+                        }
+                    }
+                }
+                // A value column makes arrays of empty objects inspectable too.
+                if keys.is_empty() {
+                    return Self::values(doc, id, "Index");
+                }
+                let sub_headers: Vec<Option<Vec<String>>> =
+                    keys.iter().map(|key| sub_columns(items, key)).collect();
+                let rows = items
+                    .iter()
+                    .map(|item| {
+                        let mut cells = Vec::new();
+                        for (key, sub) in keys.iter().zip(&sub_headers) {
+                            match (item.get(key), sub) {
+                                (Some(Value::Object(map)), Some(sub_keys)) => {
+                                    for sub_key in sub_keys {
+                                        cells.push(
+                                            map.get(sub_key)
+                                                .map(Value::to_string)
+                                                .unwrap_or_else(|| "—".into()),
+                                        );
+                                    }
+                                }
+                                (_, Some(sub_keys)) => {
+                                    cells.extend(std::iter::repeat_n(
+                                        "—".to_string(),
+                                        sub_keys.len(),
+                                    ));
+                                }
+                                (Some(value), None) => cells.push(value.to_string()),
+                                (None, None) => cells.push("—".into()),
+                            }
+                        }
+                        cells
+                    })
+                    .collect();
+                Self {
+                    headers: keys,
+                    sub_headers,
+                    rows,
+                    node_ids: node.children.clone(),
+                }
+            }
+            Value::Object(_) => Self::values(doc, id, "Key"),
+            Value::Array(_) => Self::values(doc, id, "Index"),
+            value => Self {
+                headers: vec!["Value".into()],
+                sub_headers: vec![None],
+                rows: vec![vec![value.to_string()]],
+                node_ids: vec![id],
+            },
+        }
+    }
+
+    fn values(doc: &Document, id: usize, label: &str) -> Self {
+        let node_ids = doc.nodes[id].children.clone();
+        let rows = node_ids
+            .iter()
+            .enumerate()
+            .map(|(index, child)| {
+                let key = doc.nodes[*child]
+                    .key
+                    .as_ref()
+                    .map(|s| serde_json::to_string(s).unwrap())
+                    .unwrap_or_else(|| index.to_string());
+                vec![key, doc.value(*child).to_string()]
+            })
+            .collect();
+        Self {
+            headers: vec![label.into(), "Value".into()],
+            sub_headers: vec![None, None],
+            rows,
+            node_ids,
+        }
+    }
+
+    /// True when at least one column is broken out into nested sub-columns,
+    /// which adds a second header row to the table.
+    pub fn has_sub_headers(&self) -> bool {
+        self.sub_headers.iter().any(Option::is_some)
+    }
+}
+
+/// The keys of a flat object (`{}` whose values are all leaf values: scalars,
+/// null, or empty containers), or `None` for anything multi-level, empty, or
+/// non-object.
+fn flat_object_keys(value: &Value) -> Option<Vec<String>> {
+    let Value::Object(map) = value else {
+        return None;
+    };
+    if map.is_empty() || map.values().any(|v| !is_flat_leaf(v)) {
+        return None;
+    }
+    Some(map.keys().cloned().collect())
+}
+
+/// A value with no nested structure of its own: scalars and null, plus empty
+/// arrays and objects.
+fn is_flat_leaf(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => true,
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+    }
+}
+
+/// When every non-null value present for `key` across `items` is a flat object
+/// with the same keys, return those keys so the column can be broken out.
+/// Missing or null values are tolerated and render as `—`; any scalar,
+/// multi-level, or differing shape keeps the column whole.
+fn sub_columns(items: &[Value], key: &str) -> Option<Vec<String>> {
+    let mut keys: Option<Vec<String>> = None;
+    for item in items {
+        let Some(value) = item.get(key) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        let current = flat_object_keys(value)?;
+        match &keys {
+            None => keys = Some(current),
+            Some(existing) if existing != &current => return None,
+            Some(_) => {}
+        }
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::HashSet;
+
+    #[test]
+    fn stable_lines_depth_and_pointer_escaping() {
+        let doc = Document::new(json!({"a/b~": [1, {"x": true}], "empty": {}}));
+        assert_eq!(
+            doc.lines,
+            serde_json::to_string_pretty(&doc.value)
+                .unwrap()
+                .lines()
+                .count()
+        );
+        let nested = doc
+            .nodes
+            .iter()
+            .position(|n| n.pointer == "/a~1b~0/1/x")
+            .unwrap();
+        assert_eq!(doc.value(nested), &json!(true));
+        assert_eq!(doc.nodes[nested].depth, 3);
+        let child = doc.nodes[0].children[0];
+        let rows = visible_rows(&doc, &HashSet::from([child]));
+        assert!(!rows.iter().any(|r| r.id == nested));
+        let sibling = *doc.nodes[0].children.last().unwrap();
+        assert_eq!(doc.nodes[sibling].line, 8);
+    }
+
+    #[test]
+    fn tables_union_columns_and_keep_nested_json() {
+        let doc = Document::new(json!([{"a": {"x": [1,2]}}, {"b": null, "a": "ok"}]));
+        let table = TableData::new(&doc, 0);
+        assert_eq!(table.headers, ["a", "b"]);
+        assert_eq!(table.rows[0], ["{\"x\":[1,2]}", "—"]);
+        assert_eq!(table.rows[1], ["\"ok\"", "null"]);
+    }
+
+    #[test]
+    fn table_handles_mixed_empty_and_scalar_values() {
+        for input in ["[]", "{}", "null", "[{},{}]", "[1,{},[true]]"] {
+            let doc = Document::new(serde_json::from_str(input).unwrap());
+            let table = TableData::new(&doc, 0);
+            assert_eq!(table.rows.len(), table.node_ids.len());
+            assert!(table.rows.iter().all(|r| r.len() == table.headers.len()));
+        }
+    }
+
+    #[test]
+    fn table_breaks_out_matching_flat_objects_into_sub_columns() {
+        let doc = Document::new(json!([
+            {"name": "Ada", "addr": {"city": "London", "zip": "SW1"}},
+            {"name": "Grace", "addr": {"city": "NYC", "zip": "10001"}}
+        ]));
+        let table = TableData::new(&doc, 0);
+        assert_eq!(table.headers, ["name", "addr"]);
+        assert_eq!(table.sub_headers[0], None);
+        assert_eq!(
+            table.sub_headers[1],
+            Some(vec!["city".into(), "zip".into()])
+        );
+        assert!(table.has_sub_headers());
+        assert_eq!(table.rows[0], ["\"Ada\"", "\"London\"", "\"SW1\""]);
+        assert_eq!(table.rows[1], ["\"Grace\"", "\"NYC\"", "\"10001\""]);
+    }
+
+    #[test]
+    fn table_breakout_tolerates_missing_values_and_scalar_columns() {
+        let doc = Document::new(json!([
+            {"a": {"x": 1, "y": 2}, "b": true},
+            {"a": {"x": 3, "y": 4}},
+            {"b": null}
+        ]));
+        let table = TableData::new(&doc, 0);
+        assert_eq!(table.headers, ["a", "b"]);
+        assert_eq!(table.sub_headers[0], Some(vec!["x".into(), "y".into()]));
+        assert_eq!(table.sub_headers[1], None);
+        assert_eq!(table.rows[0], ["1", "2", "true"]);
+        assert_eq!(table.rows[1], ["3", "4", "—"]);
+        assert_eq!(table.rows[2], ["—", "—", "null"]);
+    }
+
+    #[test]
+    fn table_keeps_columns_whole_when_nested_keys_differ_or_are_deep() {
+        for input in [
+            json!([{"a": {"x": 1}}, {"a": {"y": 2}}]),
+            json!([{"a": {"x": {"deep": 1}}}, {"a": {"x": {"deep": 2}}}]),
+            json!([{"a": {}}, {"a": {}}]),
+        ] {
+            let doc = Document::new(input);
+            let table = TableData::new(&doc, 0);
+            assert_eq!(table.sub_headers, [None]);
+            assert!(table.rows.iter().all(|r| r.len() == table.headers.len()));
+        }
+    }
+
+    #[test]
+    fn table_breakout_treats_null_and_empty_containers_as_leaves() {
+        let doc = Document::new(json!([
+            {"identity": {"key": "other", "name": "Unknown", "runners_up": []}},
+            {"identity": null}
+        ]));
+        let table = TableData::new(&doc, 0);
+        assert_eq!(table.headers, ["identity"]);
+        assert_eq!(
+            table.sub_headers[0],
+            Some(vec!["key".into(), "name".into(), "runners_up".into()])
+        );
+        assert_eq!(table.rows[0], ["\"other\"", "\"Unknown\"", "[]"]);
+        assert_eq!(table.rows[1], ["—", "—", "—"]);
+    }
+}
