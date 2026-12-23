@@ -3,7 +3,7 @@ use crate::{
     config::{Action, Configuration, Gesture},
     document::{Document, TableData, TreeRow, visible_rows},
     highlight,
-    theme::{self, THEMES, Theme},
+    theme::{Catalog, Theme},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
@@ -17,6 +17,7 @@ use std::{
     collections::HashSet,
     time::{Duration, Instant},
 };
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 // Explicit text presentation keeps these controls one terminal cell wide.
@@ -33,12 +34,16 @@ pub struct App {
     pub rows: Vec<TreeRow>,
     pub selected: usize,
     pub top: usize,
-    pub horizontal: u16,
+    pub horizontal: usize,
     pub table: Option<TableData>,
     pub table_selected: usize,
     pub table_top: usize,
     pub help: bool,
+    help_tab: usize,
+    help_top: usize,
+    help_page: usize,
     pub theme_index: usize,
+    pub catalog: Catalog,
     pub configuration: Configuration,
     picker: Option<ThemePicker>,
     pub theme_to_save: Option<usize>,
@@ -98,7 +103,11 @@ impl App {
             table_selected: 0,
             table_top: 0,
             help: false,
+            help_tab: 0,
+            help_top: 0,
+            help_page: 1,
             theme_index: 0,
+            catalog: Catalog::default(),
             configuration: Configuration::default(),
             picker: None,
             theme_to_save: None,
@@ -115,8 +124,8 @@ impl App {
         self.rows[self.selected].id
     }
 
-    fn palette(&self) -> Theme {
-        THEMES[self.theme_index]
+    fn palette(&self) -> &Theme {
+        &self.catalog.themes[self.theme_index]
     }
 
     fn context(&self) -> &'static str {
@@ -133,7 +142,7 @@ impl App {
 
     fn picker_action(&mut self, action: Action, key: Option<KeyEvent>) {
         let mut picker = self.picker.take().expect("open theme picker");
-        let matches = theme::matching(&picker.filter);
+        let matches = self.catalog.matching(&picker.filter);
         match action {
             Action::Cancel => {
                 self.theme_index = picker.original;
@@ -172,7 +181,7 @@ impl App {
             }
             _ => {}
         }
-        if let Some(index) = theme::matching(&picker.filter).get(picker.selected) {
+        if let Some(index) = self.catalog.matching(&picker.filter).get(picker.selected) {
             self.theme_index = *index;
         }
         self.picker = Some(picker);
@@ -241,15 +250,41 @@ impl App {
         }
         if self.picker.is_some() {
             self.picker_action(action, Some(key));
+        } else if self.help {
+            self.help_action(action);
         } else {
             self.apply_action(action);
         }
         false
     }
 
+    fn help_action(&mut self, action: Action) {
+        match action {
+            Action::CloseHelp => self.help = false,
+            Action::ScrollLeft => {
+                self.help_tab = (self.help_tab + 3) % 4;
+                self.help_top = 0;
+            }
+            Action::ScrollRight => {
+                self.help_tab = (self.help_tab + 1) % 4;
+                self.help_top = 0;
+            }
+            Action::Up => self.help_top = self.help_top.saturating_sub(1),
+            Action::Down => self.help_top = self.help_top.saturating_add(1),
+            Action::PageUp => self.help_top = self.help_top.saturating_sub(self.help_page),
+            Action::PageDown => self.help_top = self.help_top.saturating_add(self.help_page),
+            Action::First => self.help_top = 0,
+            Action::Last => self.help_top = usize::MAX,
+            _ => {}
+        }
+    }
+
     fn apply_action(&mut self, action: Action) {
         match action {
-            Action::ShowHelp => self.help = true,
+            Action::ShowHelp => {
+                self.help = true;
+                self.help_top = 0;
+            }
             Action::CloseHelp => self.help = false,
             Action::ChooseTheme => {
                 self.notice = None;
@@ -362,7 +397,7 @@ impl App {
                 return None;
             }
             let row = picker.top + (mouse.row - self.picker_list_area.y) as usize;
-            return (row < theme::matching(&picker.filter).len())
+            return (row < self.catalog.matching(&picker.filter).len())
                 .then_some(ClickTarget::Theme(row));
         }
         if self.help || !self.body.contains((mouse.column, mouse.row).into()) {
@@ -395,13 +430,17 @@ impl App {
             Some(ClickTarget::Theme(row)) => {
                 let picker = self.picker.as_mut().unwrap();
                 picker.selected = row;
-                self.theme_index = theme::matching(&picker.filter)[row];
+                self.theme_index = self.catalog.matching(&picker.filter)[row];
             }
             None => {}
         }
     }
 
     fn mouse_action(&mut self, action: Action, target: Option<ClickTarget>) {
+        if self.help && self.picker.is_none() {
+            self.help_action(action);
+            return;
+        }
         match action {
             Action::SelectRow => self.select_target(target),
             Action::ToggleNode
@@ -623,7 +662,7 @@ impl App {
             node.depth,
             self.doc.nodes.len(),
             self.horizontal,
-            self.notice.as_deref().unwrap_or(self.palette().name)
+            self.notice.as_deref().unwrap_or(&self.palette().name)
         );
         frame.render_widget(
             Paragraph::new(status).style(
@@ -701,25 +740,24 @@ impl App {
                 )),
                 Rect::new(area.x, y, self.gutter, 1),
             );
-            let mut spans = vec![Span::raw("  ".repeat(node.depth))];
+            let mut viewport =
+                highlight::Viewport::new(self.horizontal, area.width.saturating_sub(self.gutter));
+            viewport.fill(' ', node.depth * 2, Style::default());
             let expandable = !node.children.is_empty();
             let collapsed = self.collapsed.contains(&row.id);
-            spans.push(Span::styled(
+            viewport.text(
                 if expandable && !row.closing {
                     if collapsed { FOLDED } else { OPEN }
                 } else {
                     LEAF
                 },
                 self.palette().accent,
-            ));
+            );
             if !row.closing
                 && let Some(key) = &node.key
             {
-                spans.push(Span::styled(
-                    serde_json::to_string(key).unwrap(),
-                    self.palette().key,
-                ));
-                spans.push(Span::raw(": "));
+                viewport.text(&serde_json::to_string(key).unwrap(), self.palette().key);
+                viewport.text(": ", Style::default());
             }
             let (open, close) = if value.is_object() {
                 ("{", "}")
@@ -737,22 +775,22 @@ impl App {
             } else {
                 value.to_string()
             };
-            spans.extend(highlight::json(&text, self.palette()).spans);
+            viewport.json(&text, self.palette());
             if node.comma && (row.closing || collapsed || !expandable) {
-                spans.push(Span::raw(","));
+                viewport.text(",", Style::default());
             }
             if expandable && collapsed {
-                spans.push(Span::styled(
-                    format!(
+                viewport.text(
+                    &format!(
                         "  {} {}",
                         node.children.len(),
                         if value.is_array() { "items" } else { "keys" }
                     ),
                     self.palette().muted,
-                ));
+                );
             }
             frame.render_widget(
-                Paragraph::new(Line::from(spans)).scroll((0, self.horizontal)),
+                Paragraph::new(viewport.finish()),
                 Rect::new(
                     area.x + self.gutter,
                     y,
@@ -770,90 +808,25 @@ impl App {
         self.page = self.body.height.saturating_sub(header_rows + 1).max(1) as usize;
         Self::keep_visible(self.table_selected, &mut self.table_top, self.page);
 
-        // Flatten columns: a broken-out column contributes one leaf per sub-key.
-        let mut leaf_parent = Vec::new();
-        let mut leaf_sub: Vec<Option<String>> = Vec::new();
-        for (col, sub) in table.sub_headers.iter().enumerate() {
-            match sub {
-                Some(keys) => {
-                    for key in keys {
-                        leaf_parent.push(col);
-                        leaf_sub.push(Some(key.clone()));
-                    }
-                }
-                None => {
-                    leaf_parent.push(col);
-                    leaf_sub.push(None);
-                }
-            }
-        }
-        // Keep full values; horizontal scrolling reveals even very long raw JSON cells.
-        let widths: Vec<usize> = leaf_sub
-            .iter()
-            .enumerate()
-            .map(|(leaf, sub)| {
-                let cell = table
-                    .rows
-                    .iter()
-                    .map(|r| r[leaf].width())
-                    .max()
-                    .unwrap_or(0);
-                let header = match sub {
-                    Some(key) => key.escape_debug().to_string().width(),
-                    None => table.headers[leaf_parent[leaf]]
-                        .escape_debug()
-                        .to_string()
-                        .width(),
-                };
-                cell.max(header).max(5)
-            })
-            .collect();
         let content_x = self.body.x + self.gutter;
         let content_width = self.body.width.saturating_sub(self.gutter);
-
-        // First header row: top-level names spanning their nested sub-columns.
-        let mut header = vec![];
-        let mut leaf = 0;
-        for (col, name) in table.headers.iter().enumerate() {
-            let count = table.sub_headers[col].as_ref().map_or(1, Vec::len);
-            let span_width = widths[leaf..leaf + count].iter().sum::<usize>() + 3 * (count - 1);
-            let name = name.escape_debug().to_string();
-            header.push(Span::styled(
-                format!(
-                    "{name}{} │ ",
-                    " ".repeat(span_width.saturating_sub(name.width()))
-                ),
-                Style::default().fg(self.palette().accent).bold(),
-            ));
-            leaf += count;
+        let header_style = Style::default().fg(self.palette().accent).bold();
+        let mut header = highlight::Viewport::new(self.horizontal, content_width);
+        for (name, width) in table.headers.iter().zip(&table.header_widths) {
+            header.field(name, *width, header_style);
+            header.text(" │ ", header_style);
         }
-
-        // Second header row: nested keys, blank under unbroken columns.
-        let sub_header: Vec<Span> = if table.has_sub_headers() {
-            leaf_sub
-                .iter()
-                .zip(&widths)
-                .map(|(sub, width)| {
-                    let name = sub
-                        .as_deref()
-                        .map(|s| s.escape_debug().to_string())
-                        .unwrap_or_default();
-                    Span::styled(
-                        format!(
-                            "{name}{} │ ",
-                            " ".repeat(width.saturating_sub(name.width()))
-                        ),
-                        Style::default().fg(self.palette().accent).bold(),
-                    )
-                })
-                .collect()
-        } else {
-            vec![]
-        };
-
-        let mut divider = String::new();
-        for width in &widths {
-            divider.push_str(&format!("{}─┼─", "─".repeat(*width)));
+        let mut sub_header = highlight::Viewport::new(self.horizontal, content_width);
+        if table.has_sub_headers() {
+            for (name, width) in table.leaf_headers.iter().zip(&table.widths) {
+                sub_header.field(name.as_deref().unwrap_or_default(), *width, header_style);
+                sub_header.text(" │ ", header_style);
+            }
+        }
+        let mut divider = highlight::Viewport::new(self.horizontal, content_width);
+        for width in &table.widths {
+            divider.fill('─', *width, self.palette().selected);
+            divider.text("─┼─", self.palette().selected);
         }
 
         if self.body.height > 0 {
@@ -862,22 +835,20 @@ impl App {
                 Rect::new(self.body.x, self.body.y, self.gutter, 1),
             );
             frame.render_widget(
-                Paragraph::new(Line::from(header)).scroll((0, self.horizontal)),
+                Paragraph::new(header.finish()),
                 Rect::new(content_x, self.body.y, content_width, 1),
             );
         }
         if table.has_sub_headers() && self.body.height > 1 {
             frame.render_widget(
-                Paragraph::new(Line::from(sub_header)).scroll((0, self.horizontal)),
+                Paragraph::new(sub_header.finish()),
                 Rect::new(content_x, self.body.y + 1, content_width, 1),
             );
         }
         let divider_y = self.body.y + header_rows;
         if self.body.height > header_rows {
             frame.render_widget(
-                Paragraph::new(divider)
-                    .style(Style::default().fg(self.palette().selected))
-                    .scroll((0, self.horizontal)),
+                Paragraph::new(divider.finish()),
                 Rect::new(content_x, divider_y, content_width, 1),
             );
         }
@@ -908,23 +879,20 @@ impl App {
                 Paragraph::new(self.gutter_line(node.line, node.depth)),
                 Rect::new(self.body.x, y, self.gutter, 1),
             );
-            let mut spans = vec![];
-            for (cell, width) in cells.iter().zip(&widths) {
-                spans.extend(highlight::json(cell, self.palette()).spans);
-                spans.push(Span::styled(
-                    format!("{} │ ", " ".repeat(width.saturating_sub(cell.width()))),
-                    self.palette().muted,
-                ));
+            let mut viewport = highlight::Viewport::new(self.horizontal, content_width);
+            for (cell, width) in cells.iter().zip(&table.widths) {
+                viewport.json_field(cell, *width, self.palette());
+                viewport.text(" │ ", self.palette().muted);
             }
             frame.render_widget(
-                Paragraph::new(Line::from(spans)).scroll((0, self.horizontal)),
+                Paragraph::new(viewport.finish()),
                 Rect::new(content_x, y, content_width, 1),
             );
         }
     }
 
     fn draw_theme_picker(&mut self, frame: &mut Frame) {
-        let palette = self.palette();
+        let palette = self.palette().clone();
         let area = frame.area();
         let width = 62.min(area.width);
         let height = 22.min(area.height);
@@ -951,7 +919,7 @@ impl App {
         .split(inner);
         self.picker_list_area = sections[2];
         let picker = self.picker.as_mut().unwrap();
-        let matches = theme::matching(&picker.filter);
+        let matches = self.catalog.matching(&picker.filter);
         frame.render_widget(
             Paragraph::new(format!(" Search: {}", picker.filter))
                 .style(Style::default().fg(palette.accent)),
@@ -959,9 +927,9 @@ impl App {
         );
         frame.render_widget(
             Paragraph::new(format!(
-                " {} / {} themes · 256 colors",
+                " {} / {} themes · indexed / RGB",
                 matches.len(),
-                THEMES.len()
+                self.catalog.themes.len()
             ))
             .style(Style::default().fg(palette.muted)),
             sections[1],
@@ -984,7 +952,7 @@ impl App {
                 .skip(picker.top)
                 .take(sections[2].height as usize)
                 .map(|(row, index)| {
-                    let theme = THEMES[*index];
+                    let theme = &self.catalog.themes[*index];
                     let style = if row == picker.selected {
                         Style::default()
                             .fg(palette.text)
@@ -1026,105 +994,480 @@ impl App {
         );
     }
 
-    fn draw_help(&self, frame: &mut Frame) {
+    fn help_lines(&self, width: u16) -> Vec<Line<'static>> {
+        let palette = self.palette();
+        let key_style = Style::default()
+            .fg(palette.accent)
+            .bg(palette.selected)
+            .bold();
+        let mut lines = Vec::new();
+        let mut section = |title: &str, entries: Vec<(String, &str)>| {
+            if !lines.is_empty() {
+                lines.push(Line::default());
+            }
+            lines.push(Line::styled(
+                title.to_owned(),
+                Style::default().fg(palette.key).bold(),
+            ));
+            let key_column = entries
+                .iter()
+                .map(|(keys, _)| keys.width())
+                .max()
+                .unwrap_or(0)
+                .clamp(18, 32);
+            for (keys, description) in entries {
+                let key_width = keys.width();
+                if key_width <= key_column
+                    && key_column + description.width() + 5 <= usize::from(width)
+                {
+                    lines.push(Line::from(vec![
+                        Span::raw("  "),
+                        Span::styled(keys, key_style),
+                        Span::raw(format!(
+                            "{}{}",
+                            " ".repeat(key_column - key_width + 3),
+                            description
+                        )),
+                    ]));
+                } else {
+                    lines.push(Line::from(vec![
+                        Span::raw("  "),
+                        Span::styled(keys, key_style),
+                    ]));
+                    lines.push(Line::from(format!("    {description}")));
+                }
+            }
+        };
+        let hint = |context: &str, name: &str| self.configuration.key_hint(context, name);
+        match self.help_tab {
+            0 => {
+                section(
+                    "MOVE THROUGH ROWS",
+                    vec![
+                        (hint("viewer", "move_up"), "Previous row"),
+                        (hint("viewer", "move_down"), "Next row"),
+                        (hint("viewer", "page_up"), "Page up"),
+                        (hint("viewer", "page_down"), "Page down"),
+                        (hint("viewer", "first_row"), "First row"),
+                        (hint("viewer", "last_row"), "Last row"),
+                    ],
+                );
+                section(
+                    "SCROLL & SWITCH VIEWS",
+                    vec![
+                        (hint("viewer", "scroll_left"), "Scroll content left"),
+                        (hint("viewer", "scroll_right"), "Scroll content right"),
+                        (hint("viewer", "reset_scroll"), "Reset horizontal scroll"),
+                        (hint("viewer", "toggle_table"), "Toggle tree / table"),
+                        (hint("viewer", "back"), "Return to tree; reset scroll"),
+                    ],
+                );
+            }
+            1 => {
+                section(
+                    "FOLD & EXPLORE",
+                    vec![
+                        (hint("tree", "collapse"), "Collapse node, then visit parent"),
+                        (
+                            hint("tree", "expand"),
+                            "Expand node, then visit first child",
+                        ),
+                        (hint("tree", "toggle_node"), "Toggle selected container"),
+                        (hint("tree", "expand_all"), "Expand every container"),
+                        (hint("tree", "collapse_all"), "Collapse every container"),
+                    ],
+                );
+                section(
+                    "EXPAND THROUGH DEPTH",
+                    (0..=9)
+                        .map(|depth| {
+                            let description = match depth {
+                                0 => "Collapse root",
+                                1 => "Show root children",
+                                2 => "Show grandchildren",
+                                _ => "Show nodes through this depth",
+                            };
+                            (
+                                hint("viewer", &format!("expand_depth_{depth}")),
+                                description,
+                            )
+                        })
+                        .collect(),
+                );
+            }
+            2 => {
+                section(
+                    "INSPECT A TABLE",
+                    vec![
+                        (
+                            hint("viewer", "toggle_table"),
+                            "Open selected node as a table / return",
+                        ),
+                        (
+                            hint("table", "inspect_row"),
+                            "Open selected row in the tree",
+                        ),
+                        (hint("table", "scroll_left"), "Scroll table left"),
+                        (hint("table", "scroll_right"), "Scroll table right"),
+                        (
+                            hint("viewer", "back"),
+                            "Return to the original tree selection",
+                        ),
+                    ],
+                );
+                section(
+                    "CHOOSE A THEME",
+                    vec![
+                        (hint("viewer", "choose_theme"), "Open theme picker"),
+                        (
+                            hint("theme_picker", "move_up")
+                                + "/"
+                                + &hint("theme_picker", "move_down"),
+                            "Preview a theme",
+                        ),
+                        (hint("theme_picker", "confirm"), "Apply and save theme"),
+                        (
+                            hint("theme_picker", "cancel"),
+                            "Cancel; restore original theme",
+                        ),
+                    ],
+                );
+                lines.push(Line::default());
+                lines.push(Line::styled(
+                    "Gallery themes: use --theme SCHEME-ID",
+                    palette.muted,
+                ));
+                lines.push(Line::styled(
+                    "https://tinted-theming.github.io/tinted-gallery/",
+                    palette.accent,
+                ));
+            }
+            _ => {
+                section(
+                    "MOUSE IN THE TREE",
+                    vec![
+                        (
+                            self.configuration.mouse_hint("tree", "select_row"),
+                            "Select row",
+                        ),
+                        (
+                            self.configuration.mouse_hint("tree", "toggle_node"),
+                            "Toggle fold",
+                        ),
+                        (
+                            self.configuration.mouse_hint("tree", "toggle_triangle"),
+                            "Toggle container triangle",
+                        ),
+                        (
+                            self.configuration.mouse_hint("tree", "toggle_table"),
+                            "Toggle tree / table",
+                        ),
+                        (
+                            self.configuration.mouse_hint("tree", "move_up")
+                                + "/"
+                                + &self.configuration.mouse_hint("tree", "move_down"),
+                            "Move selection",
+                        ),
+                    ],
+                );
+                section(
+                    "APPLICATION",
+                    vec![
+                        (hint("viewer", "show_help"), "Open this help"),
+                        (hint("viewer", "quit"), "Quit the viewer"),
+                        (hint("global", "quit"), "Quit from any screen"),
+                    ],
+                );
+                lines.push(Line::default());
+                lines.push(Line::styled(
+                    "Edit configuration.json to customize bindings.",
+                    palette.muted,
+                ));
+                lines.push(Line::styled(
+                    "Line numbers use formatted JSON; root depth is 0.",
+                    palette.muted,
+                ));
+            }
+        }
+        // Wrap styled spans before paging so narrow terminals can reach every
+        // binding and description without losing the key highlight.
+        let width = usize::from(width).max(1);
+        let mut wrapped = Vec::new();
+        for line in lines {
+            let mut row = Line::default().style(line.style);
+            let mut used = 0;
+            for span in line.spans {
+                let mut text = String::new();
+                for grapheme in span.content.graphemes(true) {
+                    let cells = grapheme.width();
+                    if used + cells > width && used > 0 {
+                        row.spans
+                            .push(Span::styled(std::mem::take(&mut text), span.style));
+                        wrapped.push(std::mem::replace(
+                            &mut row,
+                            Line::default().style(line.style),
+                        ));
+                        used = 0;
+                    }
+                    text.push_str(grapheme);
+                    used += cells;
+                }
+                row.spans.push(Span::styled(text, span.style));
+            }
+            wrapped.push(row);
+        }
+        wrapped
+    }
+
+    fn draw_help(&mut self, frame: &mut Frame) {
         let area = frame.area();
-        let width = 72.min(area.width);
-        let height = 21.min(area.height);
+        let width = 100.min(area.width);
+        let height = 29.min(area.height);
         let popup = Rect::new(
             area.x + (area.width - width) / 2,
             area.y + (area.height - height) / 2,
             width,
             height,
         );
+        let palette = self.palette();
         frame.render_widget(Clear, popup);
-        let hint = |context: &str, name: &str| self.configuration.key_hint(context, name);
-        let text = vec![
-            format!(
-                "{} / {}  Move up / down",
-                hint("viewer", "move_up"),
-                hint("viewer", "move_down")
-            ),
-            format!(
-                "{} / {}  Collapse / expand",
-                hint("tree", "collapse"),
-                hint("tree", "expand")
-            ),
-            format!("{}  Toggle container", hint("tree", "toggle_node")),
-            format!(
-                "{}  Select row",
-                self.configuration.mouse_hint("tree", "select_row")
-            ),
-            format!(
-                "{}  Toggle table (mouse)",
-                self.configuration.mouse_hint("tree", "toggle_table")
-            ),
-            format!("{}  Toggle table", hint("viewer", "toggle_table")),
-            format!("{}  Choose theme", hint("viewer", "choose_theme")),
-            format!("{}  Inspect table row", hint("table", "inspect_row")),
-            format!(
-                "{} / {}  Horizontal scroll",
-                hint("viewer", "scroll_left"),
-                hint("viewer", "scroll_right")
-            ),
-            format!(
-                "Depth: {}",
-                (0..=9)
-                    .map(|n| format!("{n}:{}", hint("viewer", &format!("expand_depth_{n}"))))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ),
-            format!(
-                "{}  Reset horizontal scroll",
-                hint("viewer", "reset_scroll")
-            ),
-            format!(
-                "{} / {}  Page up / down",
-                hint("viewer", "page_up"),
-                hint("viewer", "page_down")
-            ),
-            format!(
-                "{} / {}  First / last row",
-                hint("viewer", "first_row"),
-                hint("viewer", "last_row")
-            ),
-            format!(
-                "{} / {}  Expand / collapse all",
-                hint("tree", "expand_all"),
-                hint("tree", "collapse_all")
-            ),
-            format!("{}  Return to tree / reset scroll", hint("viewer", "back")),
-            format!("{}  Quit", hint("global", "quit")),
-            "Lines refer to formatted JSON; root depth is 0.".into(),
-            format!(
-                "{} closes help. Edit configuration.json to remap.",
-                hint("help", "close_help")
+        let block = Block::default()
+            .title(" Help · keyboard & mouse ")
+            .borders(Borders::ALL)
+            .style(Style::default().fg(palette.text).bg(palette.bg))
+            .border_style(Style::default().fg(palette.accent));
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+        let parts = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(0),
+            Constraint::Length(2),
+        ])
+        .split(inner);
+        let titles = ["Navigation", "Tree", "Table & themes", "Mouse & app"];
+        let tabs = if inner.width < 65 {
+            Line::from(Span::styled(
+                format!(" {} / 4  {}", self.help_tab + 1, titles[self.help_tab]),
+                Style::default().fg(self.palette().accent).bold(),
+            ))
+        } else {
+            Line::from(
+                titles
+                    .iter()
+                    .enumerate()
+                    .map(|(index, title)| {
+                        Span::styled(
+                            format!(" {} {} ", index + 1, title),
+                            if index == self.help_tab {
+                                Style::default()
+                                    .fg(self.palette().bg)
+                                    .bg(self.palette().accent)
+                                    .bold()
+                            } else {
+                                Style::default().fg(self.palette().muted)
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        };
+        frame.render_widget(Paragraph::new(tabs), parts[0]);
+        let lines = self.help_lines(inner.width);
+        self.help_page = usize::from(parts[1].height).max(1);
+        self.help_top = self
+            .help_top
+            .min(lines.len().saturating_sub(self.help_page));
+        let visible = lines
+            .into_iter()
+            .skip(self.help_top)
+            .take(self.help_page)
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(visible), parts[1]);
+        let footer = vec![
+            Line::from(vec![
+                Span::styled(
+                    self.configuration.key_hint("help", "scroll_right"),
+                    Style::default().fg(self.palette().accent).bold(),
+                ),
+                Span::raw(" sections  ·  "),
+                Span::styled(
+                    self.configuration.key_hint("help", "move_up")
+                        + "/"
+                        + &self.configuration.key_hint("help", "move_down"),
+                    Style::default().fg(self.palette().accent).bold(),
+                ),
+                Span::raw(" scroll"),
+            ]),
+            Line::styled(
+                format!(
+                    "{} closes help",
+                    self.configuration
+                        .key_hint("help", "close_help")
+                        .replace("<any>", "other keys")
+                ),
+                self.palette().muted,
             ),
         ];
-        frame.render_widget(
-            Paragraph::new(text.into_iter().map(Line::from).collect::<Vec<_>>())
-                .style(
-                    Style::default()
-                        .fg(self.palette().text)
-                        .bg(self.palette().bg),
-                )
-                .block(
-                    Block::default()
-                        .title(" Keyboard & mouse ")
-                        .borders(Borders::ALL)
-                        .border_style(Style::default().fg(self.palette().accent)),
-                ),
-            popup,
-        );
+        frame.render_widget(Paragraph::new(footer), parts[2]);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{self, THEMES};
     use ratatui::{Terminal, backend::TestBackend};
     use serde_json::json;
     fn press(app: &mut App, key: KeyCode) {
         app.key(KeyEvent::new(key, KeyModifiers::NONE));
+    }
+
+    fn content_row(terminal: &Terminal<TestBackend>, app: &App, y: u16) -> String {
+        (app.body.x + app.gutter..app.body.right())
+            .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+            .collect()
+    }
+
+    #[test]
+    fn long_group_names_align_parent_child_divider_and_data_boundaries() {
+        for parent in ["a_very_long_parent_header_name", "界界界界界界界界界é"] {
+            let mut app = App::new(
+                Document::new(json!([
+                    {parent: {"x": "雪", "y": 2}, "tail": true},
+                    {parent: null, "tail": false},
+                    {"tail": null}
+                ])),
+                "test".into(),
+            );
+            app.apply_action(Action::ToggleTable);
+            let table = app.table.as_ref().unwrap();
+            let boundary = table.header_widths[0] + 1;
+            assert_eq!(
+                table.header_widths[0],
+                table.widths[0] + 3 + table.widths[1]
+            );
+            let mut terminal = Terminal::new(TestBackend::new(120, 15)).unwrap();
+            for offset in [0, boundary - 2] {
+                app.horizontal = offset;
+                terminal.draw(|frame| app.draw(frame)).unwrap();
+                let x = app.body.x + app.gutter + (boundary - offset) as u16;
+                let y = app.body.y;
+                let buffer = terminal.backend().buffer();
+                assert_eq!(buffer[(x, y)].symbol(), "│");
+                assert_eq!(buffer[(x, y + 1)].symbol(), "│");
+                assert_eq!(buffer[(x, y + 2)].symbol(), "┼");
+                for row in 3..6 {
+                    assert_eq!(buffer[(x, y + row)].symbol(), "│");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tree_and_table_scroll_past_u16_to_far_right_values_with_string_colors() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
+        let mut tree = App::new(
+            Document::new(json!(format!("{}far-right", "x".repeat(70_000)))),
+            "test".into(),
+        );
+        tree.horizontal = 69_996;
+        tree.apply_action(Action::ScrollRight);
+        assert_eq!(tree.horizontal, 70_004);
+        terminal.draw(|frame| tree.draw(frame)).unwrap();
+        assert!(content_row(&terminal, &tree, tree.body.y).starts_with("far-right\""));
+        assert_eq!(
+            terminal.backend().buffer()[(tree.gutter, tree.body.y)].fg,
+            tree.palette().string
+        );
+        tree.apply_action(Action::ScrollLeft);
+        assert_eq!(tree.horizontal, 69_996);
+
+        let mut table = App::new(
+            Document::new(json!([
+                {"wide": "x".repeat(70_000), "tail": "far-right"},
+                {"wide": 1, "tail": "short-row"}
+            ])),
+            "test".into(),
+        );
+        table.apply_action(Action::ToggleTable);
+        table.horizontal = 69_998;
+        table.apply_action(Action::ScrollRight);
+        assert_eq!(table.horizontal, 70_006);
+        terminal.draw(|frame| table.draw(frame)).unwrap();
+        let y = table.body.y + 2;
+        assert!(content_row(&terminal, &table, y).starts_with("far-right\""));
+        assert!(content_row(&terminal, &table, y + 1).starts_with("short-row\""));
+        assert_eq!(
+            terminal.backend().buffer()[(table.gutter, y)].fg,
+            table.palette().string
+        );
+    }
+
+    #[test]
+    fn tables_render_scalar_mixed_missing_null_and_grouped_values() {
+        for (value, expected) in [
+            (json!(null), vec!["Value", "null"]),
+            (
+                json!([1, null, {"x": [true]}]),
+                vec!["Index", "Value", "null", "true"],
+            ),
+            (
+                json!([{"a": "雪", "b": true}, {"a": null}, {"b": false}]),
+                vec!["雪", "true", "null", "—"],
+            ),
+            (
+                json!([{"group": {"x": 1, "y": "雪"}}, {"group": null}, {}]),
+                vec!["group", "x", "y", "雪", "—"],
+            ),
+        ] {
+            let mut app = App::new(Document::new(value), "test".into());
+            app.apply_action(Action::ToggleTable);
+            let mut terminal = Terminal::new(TestBackend::new(100, 15)).unwrap();
+            terminal.draw(|frame| app.draw(frame)).unwrap();
+            let body: String = (app.body.y..app.body.bottom())
+                .map(|y| content_row(&terminal, &app, y))
+                .collect();
+            for text in expected {
+                assert!(body.contains(text), "missing {text:?} from {body:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn control_page_and_angle_bracket_keys_navigate_tree_and_table() {
+        for table in [false, true] {
+            let mut app = App::new(
+                Document::new(json!((0..80).collect::<Vec<_>>())),
+                "test".into(),
+            );
+            if table {
+                press(&mut app, KeyCode::Char('t'));
+            }
+            let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+            terminal.draw(|frame| app.draw(frame)).unwrap();
+            let position = |app: &App| {
+                if table {
+                    app.table_selected
+                } else {
+                    app.selected
+                }
+            };
+            app.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+            assert_eq!(position(&app), app.page);
+            app.key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+            assert_eq!(position(&app), 0);
+            app.key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+            assert_eq!(position(&app), 0);
+            for modifiers in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+                app.key(KeyEvent::new(KeyCode::Char('>'), modifiers));
+                let last = if table { 79 } else { app.rows.len() - 1 };
+                assert_eq!(position(&app), last);
+                app.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+                assert_eq!(position(&app), last);
+                app.key(KeyEvent::new(KeyCode::Char('<'), modifiers));
+                assert_eq!(position(&app), 0);
+            }
+        }
     }
 
     #[test]
@@ -1210,6 +1553,101 @@ mod tests {
         press(&mut app, KeyCode::Char('?'));
         assert!(app.help);
         assert!(app.key(quit));
+    }
+
+    #[test]
+    fn help_groups_highlight_configured_keys_and_scroll_without_moving_document() {
+        let mut app = App::new(
+            Document::new(json!((0..80).collect::<Vec<_>>())),
+            "test".into(),
+        );
+        app.configuration
+            .key_mappings
+            .viewer
+            .insert("move_up".into(), vec!["w".into()]);
+        let mut terminal = Terminal::new(TestBackend::new(100, 28)).unwrap();
+        press(&mut app, KeyCode::Char('?'));
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let lines = app.help_lines(98);
+        let keys = lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .find(|span| span.content == "w")
+            .unwrap();
+        assert_eq!(keys.style.fg, Some(app.palette().accent));
+        assert_eq!(keys.style.bg, Some(app.palette().selected));
+        assert!(
+            keys.style
+                .add_modifier
+                .contains(ratatui::style::Modifier::BOLD)
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.to_string().contains("MOVE THROUGH ROWS"))
+        );
+        for tab in 1..=3 {
+            press(&mut app, KeyCode::Tab);
+            assert_eq!(app.help_tab, tab);
+            terminal.draw(|frame| app.draw(frame)).unwrap();
+            assert!(app.help);
+        }
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.help_tab, 0);
+        let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        assert!(app.help_lines(38).iter().all(|line| line.width() <= 38));
+        press(&mut app, KeyCode::PageDown);
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        assert!(app.help_top > 0);
+        press(&mut app, KeyCode::End);
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let lines = app.help_lines(38);
+        assert_eq!(app.help_top, lines.len() - app.help_page);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(app.help_top, 0);
+        app.mouse_action(Action::Down, None);
+        assert_eq!(app.help_top, 1);
+        assert_eq!(app.selected, 0);
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.help);
+        assert_eq!(app.selected, 0);
+    }
+
+    #[test]
+    fn rgb_theme_background_covers_tree_table_help_and_picker_after_switches() {
+        let mut app = App::new(
+            Document::new(json!([{"value": true}, {"value": false}])),
+            "test".into(),
+        );
+        let mut downloaded = THEMES[0].clone();
+        downloaded.id = "base16-background-test".into();
+        downloaded.name = "Background Test".into();
+        app.catalog.themes.push(downloaded);
+        let index = app.catalog.themes.len() - 1;
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        for rgb in [(3, 26, 22), (243, 240, 229)] {
+            app.catalog.themes[index].bg = ratatui::style::Color::Rgb(rgb.0, rgb.1, rgb.2);
+            app.theme_index = index;
+            for table in [false, true] {
+                if table {
+                    press(&mut app, KeyCode::Char('t'));
+                }
+                terminal.draw(|frame| app.draw(frame)).unwrap();
+                let buffer = terminal.backend().buffer();
+                assert_eq!(buffer[(99, 0)].bg, app.palette().bg);
+                assert_eq!(buffer[(99, 20)].bg, app.palette().bg);
+                press(&mut app, KeyCode::Char('?'));
+                terminal.draw(|frame| app.draw(frame)).unwrap();
+                assert_eq!(terminal.backend().buffer()[(98, 23)].bg, app.palette().bg);
+                press(&mut app, KeyCode::Esc);
+                press(&mut app, KeyCode::Char('T'));
+                terminal.draw(|frame| app.draw(frame)).unwrap();
+                assert_eq!(terminal.backend().buffer()[(79, 24)].bg, app.palette().bg);
+                press(&mut app, KeyCode::Esc);
+            }
+            press(&mut app, KeyCode::Char('t'));
+        }
     }
 
     #[test]
@@ -1334,15 +1772,31 @@ mod tests {
         press(&mut app, KeyCode::F(4));
         assert!(app.help);
         terminal.draw(|f| app.draw(f)).unwrap();
-        let screen: String = terminal
-            .backend()
-            .buffer()
-            .content
+        press(&mut app, KeyCode::Tab);
+        terminal.draw(|f| app.draw(f)).unwrap();
+        let lines = app.help_lines(98);
+        let toggle = lines
             .iter()
-            .map(|c| c.symbol())
-            .collect();
-        assert!(screen.contains("x  Toggle container"));
-        assert!(screen.contains("F4 help"));
+            .find(|line| line.to_string().contains("Toggle selected container"))
+            .unwrap();
+        assert!(
+            toggle
+                .spans
+                .iter()
+                .any(|span| span.content == "x" && span.style.fg == Some(app.palette().accent))
+        );
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        let lines = app.help_lines(98);
+        let help = lines
+            .iter()
+            .find(|line| line.to_string().contains("Open this help"))
+            .unwrap();
+        assert!(
+            help.spans
+                .iter()
+                .any(|span| span.content == "F4" && span.style.fg == Some(app.palette().accent))
+        );
     }
 
     #[test]
@@ -1472,6 +1926,48 @@ mod tests {
         press(&mut app, KeyCode::End);
         assert_eq!(app.theme_index, THEMES.len() - 1);
         assert!(app.key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)));
+    }
+
+    #[test]
+    fn downloaded_theme_previews_confirms_and_cancels_in_both_views() {
+        let mut app = App::new(Document::new(json!([{"name": "Ada"}])), "test".into());
+        let mut downloaded = THEMES[0].clone();
+        downloaded.id = "base16-gallery-test".into();
+        downloaded.name = "Gallery Test".into();
+        downloaded.bg = ratatui::style::Color::Indexed(234);
+        app.catalog.themes.push(downloaded);
+        let downloaded_index = app.catalog.themes.len() - 1;
+        let mut terminal = Terminal::new(TestBackend::new(100, 25)).unwrap();
+        for table in [false, true] {
+            if table {
+                press(&mut app, KeyCode::Char('t'));
+            }
+            press(&mut app, KeyCode::Char('T'));
+            for key in "gallery-test".chars() {
+                press(&mut app, KeyCode::Char(key));
+            }
+            assert_eq!(app.theme_index, downloaded_index);
+            terminal.draw(|frame| app.draw(frame)).unwrap();
+            assert_eq!(
+                terminal.backend().buffer()[(0, 0)].bg,
+                ratatui::style::Color::Indexed(234)
+            );
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.theme_to_save.take(), Some(downloaded_index));
+            assert_eq!(
+                app.catalog.themes[app.theme_index].id,
+                "base16-gallery-test"
+            );
+            assert_eq!(app.table.is_some(), table);
+            press(&mut app, KeyCode::Char('T'));
+            for key in "nord".chars() {
+                press(&mut app, KeyCode::Char(key));
+            }
+            assert_eq!(app.theme_index, theme::find("nord").unwrap());
+            press(&mut app, KeyCode::Esc);
+            assert_eq!(app.theme_index, downloaded_index);
+            assert_eq!(app.table.is_some(), table);
+        }
     }
 
     #[test]

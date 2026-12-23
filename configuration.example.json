@@ -30,19 +30,23 @@
       ],
       "page_up": [
         "PageUp",
-        "b"
+        "b",
+        "Ctrl+b"
       ],
       "page_down": [
         "PageDown",
-        "f"
+        "f",
+        "Ctrl+f"
       ],
       "first_row": [
         "Home",
-        "g"
+        "g",
+        "<"
       ],
       "last_row": [
         "End",
-        "G"
+        "G",
+        ">"
       ],
       "toggle_table": [
         "t"
@@ -157,9 +161,15 @@
       ]
     },
     "help": {
-      "close_help": [
-        "<any>"
-      ]
+      "close_help": ["Esc", "?", "F1", "<any>"],
+      "scroll_left": ["Left", "BackTab"],
+      "scroll_right": ["Right", "Tab"],
+      "move_up": ["Up", "k"],
+      "move_down": ["Down", "j"],
+      "page_up": ["PageUp", "Ctrl+b"],
+      "page_down": ["PageDown", "Ctrl+f"],
+      "first_row": ["Home", "<"],
+      "last_row": ["End", ">"]
     }
   },
   "mouse_mappings": {
@@ -219,7 +229,9 @@
       "confirm": []
     },
     "help": {
-      "close_help": []
+      "close_help": [],
+      "move_up": ["ScrollUp"],
+      "move_down": ["ScrollDown"]
     }
   },
   "mouse": {

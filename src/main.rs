@@ -18,22 +18,60 @@ use std::{
     time::Duration,
 };
 
-const HELP: &str = "mwt-jv — interactive JSON terminal viewer
+const HELP: &str = "mwt-jv - interactive JSON terminal viewer
 
-Usage: mwt-jv [--theme NAME] <file.json>
-       mwt-jv -                 Read JSON from stdin
-       cat file.json | mwt-jv
-       mwt-jv --list-themes      List bundled themes
+USAGE
+  mwt-jv [OPTIONS] [FILE | -]
 
-Options: --theme NAME · --list-themes · --config PATH · --init-config · --help · --version
-Default keys: ↑↓ / j k navigate · Space fold · double-click fold · 0–9 depth · t table · T themes
-      Esc back · ? help · Ctrl+Q quit
-Line numbers refer to pretty-printed JSON. Nesting starts at depth 0.";
+INPUT
+  FILE                   Open a JSON file.
+  -                      Read JSON from stdin (also used when input is piped).
+  The interactive viewer requires stdout to be a terminal.
+
+OPTIONS
+      --theme NAME       Use a bundled theme or a gallery ID. Browse gallery:
+                         https://tinted-theming.github.io/tinted-gallery/
+      --list-themes      List bundled and downloaded themes.
+      --config PATH      Use this configuration file instead of the default:
+                         ~/.config/mwt-jv/configuration.json
+      --init-config      Create the configuration if missing and print its path.
+  -h, --help             Show this help.
+  -V, --version          Show version and build information.
+      --                 End options; treat the next argument as a filename.
+
+THEMES
+  Gallery IDs: base16-NAME, base24-NAME, tinted8-NAME (for example, base16-ocean).
+  The first gallery download requires curl; cached themes work offline.
+  The configuration stores the theme and customizable keyboard/mouse bindings.
+  Missing configuration files are created automatically when opening JSON.
+
+EXAMPLES
+  mwt-jv data.json
+  cat data.json | mwt-jv
+  mwt-jv --theme base16-ocean data.json
+  mwt-jv --list-themes
+  mwt-jv --config ./configuration.json --init-config
+
+SHORTCUTS
+  Up/Down, k/j           Move through rows.
+  PageUp/PageDown, b/f   Previous/next page (also Ctrl+B / Ctrl+F).
+  Home/End, g/G, < / >   First/last row.
+  Left/Right, h/l        Collapse/expand in tree; scroll horizontally in table.
+  Space/Enter            Fold/unfold a tree node (also double-click).
+  0-9                    Expand to a nesting depth; the root is depth 0.
+  t                      Toggle table view.
+  Esc                    Go back.
+  T / F2                 Choose a theme.
+  ? / F1                 Show all shortcuts.
+  q / Ctrl+Q / Ctrl+C    Quit.
+
+  Shortcuts above are defaults. Line numbers refer to pretty-printed JSON.";
 
 struct Input {
     doc: Document,
     source: String,
     theme_index: usize,
+    catalog: theme::Catalog,
     configuration: config::Configuration,
     config_path: std::path::PathBuf,
 }
@@ -55,7 +93,8 @@ fn load() -> Result<Option<Input>, Box<dyn Error>> {
             return Ok(None);
         }
         cli::Action::ListThemes => {
-            for theme in theme::THEMES {
+            let catalog = theme::Catalog::load(options.theme.as_deref())?;
+            for theme in &catalog.themes {
                 println!("{:<24} {}", theme.id, theme.name);
             }
             return Ok(None);
@@ -93,10 +132,16 @@ fn load() -> Result<Option<Input>, Box<dyn Error>> {
     };
     let value =
         serde_json::from_str(&text).map_err(|e| format!("Invalid JSON in {source}: {e}"))?;
+    let requested = options.theme.as_deref().unwrap_or(&configuration.theme);
+    let catalog = theme::Catalog::load(Some(requested))?;
+    let theme_index = catalog
+        .find(requested)
+        .ok_or("Requested theme was not loaded")?;
     Ok(Some(Input {
         doc: Document::new(value),
         source,
-        theme_index: options.theme.unwrap_or_else(|| configuration.theme_index()),
+        theme_index,
+        catalog,
         configuration,
         config_path,
     }))
@@ -118,6 +163,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err("Interactive viewer requires a terminal on stdout".into());
     }
     let mut app = App::new(input.doc, input.source);
+    app.catalog = input.catalog;
     app.theme_index = input.theme_index;
     app.configuration = input.configuration;
     let config_path = input.config_path;
@@ -141,11 +187,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             _ => {}
         }
         if let Some(index) = app.theme_to_save.take() {
-            if let Err(error) = config::save_theme(&config_path, index) {
+            let selected = &app.catalog.themes[index];
+            if let Err(error) = config::save_theme(&config_path, &selected.id) {
                 app.notice = Some(format!("Theme applied; could not save: {error}"));
             } else {
-                app.configuration.theme = theme::THEMES[index].id.into();
-                app.notice = Some(format!("Theme saved: {}", theme::THEMES[index].name));
+                app.configuration.theme = selected.id.to_string();
+                app.notice = Some(format!("Theme saved: {}", selected.name));
             }
         }
         if was_table != app.table.is_some() {

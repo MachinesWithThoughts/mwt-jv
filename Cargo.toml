@@ -1,6 +1,6 @@
 [package]
 name = "mwt-jv"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.88"
 description = "Machines With Thoughts JSON Viewer — an interactive JSON terminal viewer"
@@ -19,6 +19,7 @@ include = [
     "/README.md",
     "/configuration.example.json",
     "/examples/demo.json",
+    "/tests/e2e.rs",
     "/themes/NOTICE.md",
     "/themes/LICENSE-Gogh-MIT",
     "/docs/screenshots/*.png",
@@ -30,6 +31,7 @@ crossterm = "0.29"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 serde = { version = "1", features = ["derive"] }
 unicode-width = "0.2"
+unicode-segmentation = "1.13"
 
 [build-dependencies]
 time = "0.3"

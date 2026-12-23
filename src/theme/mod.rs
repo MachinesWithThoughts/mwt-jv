@@ -1,13 +1,16 @@
+mod gallery;
 mod presets;
+pub use gallery::{Catalog, valid_gallery_id};
 pub use presets::THEMES;
 
 use ratatui::style::Color;
+use std::borrow::Cow;
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Theme {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: Cow<'static, str>,
+    pub name: Cow<'static, str>,
     pub bg: Color,
     pub text: Color,
     pub selected: Color,
@@ -22,8 +25,8 @@ pub struct Theme {
 impl Theme {
     const fn indexed(id: &'static str, name: &'static str, colors: [u8; 9]) -> Self {
         Self {
-            id,
-            name,
+            id: Cow::Borrowed(id),
+            name: Cow::Borrowed(name),
             bg: Color::Indexed(colors[0]),
             text: Color::Indexed(colors[1]),
             selected: Color::Indexed(colors[2]),
@@ -41,18 +44,6 @@ pub fn find(name: &str) -> Option<usize> {
     THEMES.iter().position(|theme| {
         theme.id.eq_ignore_ascii_case(name) || theme.name.eq_ignore_ascii_case(name)
     })
-}
-
-pub fn matching(filter: &str) -> Vec<usize> {
-    let filter = filter.to_lowercase();
-    THEMES
-        .iter()
-        .enumerate()
-        .filter(|(_, theme)| {
-            theme.id.contains(&filter) || theme.name.to_lowercase().contains(&filter)
-        })
-        .map(|(index, _)| index)
-        .collect()
 }
 
 pub fn config_path() -> Option<PathBuf> {
@@ -116,10 +107,14 @@ mod tests {
     fn all_presets_use_readable_256_color_palettes() {
         assert_eq!(THEMES.len(), 31);
         assert_eq!(
-            THEMES.iter().map(|t| t.id).collect::<HashSet<_>>().len(),
+            THEMES
+                .iter()
+                .map(|t| t.id.as_ref())
+                .collect::<HashSet<_>>()
+                .len(),
             THEMES.len()
         );
-        for theme in THEMES {
+        for theme in &THEMES {
             assert_ne!(
                 theme.bg, theme.selected,
                 "{} selection must be visible",
@@ -148,7 +143,8 @@ mod tests {
     #[test]
     fn theme_lookup_and_filter() {
         assert_eq!(find("DRACULA"), find("Dracula"));
-        assert_eq!(matching("catppuccin").len(), 4);
-        assert!(matching("does-not-exist").is_empty());
+        let catalog = Catalog::default();
+        assert_eq!(catalog.matching("catppuccin").len(), 4);
+        assert!(catalog.matching("does-not-exist").is_empty());
     }
 }

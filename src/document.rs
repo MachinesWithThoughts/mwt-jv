@@ -1,4 +1,5 @@
 use serde_json::Value;
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug)]
 pub struct Node {
@@ -134,6 +135,9 @@ pub struct TableData {
     pub sub_headers: Vec<Option<Vec<String>>>,
     pub rows: Vec<Vec<String>>,
     pub node_ids: Vec<usize>,
+    pub leaf_headers: Vec<Option<String>>,
+    pub widths: Vec<usize>,
+    pub header_widths: Vec<usize>,
 }
 
 impl TableData {
@@ -183,21 +187,16 @@ impl TableData {
                         cells
                     })
                     .collect();
-                Self {
-                    headers: keys,
-                    sub_headers,
-                    rows,
-                    node_ids: node.children.clone(),
-                }
+                Self::with_layout(keys, sub_headers, rows, node.children.clone())
             }
             Value::Object(_) => Self::values(doc, id, "Key"),
             Value::Array(_) => Self::values(doc, id, "Index"),
-            value => Self {
-                headers: vec!["Value".into()],
-                sub_headers: vec![None],
-                rows: vec![vec![value.to_string()]],
-                node_ids: vec![id],
-            },
+            value => Self::with_layout(
+                vec!["Value".into()],
+                vec![None],
+                vec![vec![value.to_string()]],
+                vec![id],
+            ),
         }
     }
 
@@ -215,11 +214,62 @@ impl TableData {
                 vec![key, doc.value(*child).to_string()]
             })
             .collect();
-        Self {
-            headers: vec![label.into(), "Value".into()],
-            sub_headers: vec![None, None],
+        Self::with_layout(
+            vec![label.into(), "Value".into()],
+            vec![None, None],
             rows,
             node_ids,
+        )
+    }
+
+    fn with_layout(
+        headers: Vec<String>,
+        sub_headers: Vec<Option<Vec<String>>>,
+        rows: Vec<Vec<String>>,
+        node_ids: Vec<usize>,
+    ) -> Self {
+        let header_names: Vec<_> = headers
+            .iter()
+            .map(|name| name.escape_debug().to_string())
+            .collect();
+        let mut leaf_headers = Vec::new();
+        let mut widths = Vec::new();
+        for (name, sub) in header_names.iter().zip(&sub_headers) {
+            if let Some(keys) = sub {
+                for key in keys {
+                    let key = key.escape_debug().to_string();
+                    widths.push(key.width().max(5));
+                    leaf_headers.push(Some(key));
+                }
+            } else {
+                widths.push(name.width().max(5));
+                leaf_headers.push(None);
+            }
+        }
+        for row in &rows {
+            for (width, cell) in widths.iter_mut().zip(row) {
+                *width = (*width).max(cell.width());
+            }
+        }
+        let mut header_widths = Vec::with_capacity(headers.len());
+        let mut leaf = 0;
+        for (name, sub) in header_names.iter().zip(&sub_headers) {
+            let count = sub.as_ref().map_or(1, Vec::len);
+            let span = widths[leaf..leaf + count].iter().sum::<usize>() + 3 * (count - 1);
+            // Grow the final leaf so the parent, children, divider and values
+            // share a boundary even when the parent name is the widest label.
+            widths[leaf + count - 1] += name.width().saturating_sub(span);
+            header_widths.push(span.max(name.width()));
+            leaf += count;
+        }
+        Self {
+            headers: header_names,
+            sub_headers,
+            rows,
+            node_ids,
+            leaf_headers,
+            widths,
+            header_widths,
         }
     }
 
@@ -304,6 +354,115 @@ mod tests {
         assert!(!rows.iter().any(|r| r.id == nested));
         let sibling = *doc.nodes[0].children.last().unwrap();
         assert_eq!(doc.nodes[sibling].line, 8);
+    }
+
+    #[test]
+    fn expanded_demo_tables_keep_rows_inspectable_and_group_boundaries_aligned() {
+        let doc =
+            Document::new(serde_json::from_str(include_str!("../examples/demo.json")).unwrap());
+        for (name, expected_rows) in [
+            ("wide_services", 12),
+            ("long_jobs", 64),
+            ("grouped_headers", 5),
+            ("long_values", 6),
+            ("users", 3),
+            ("mixed", 4),
+        ] {
+            let id = doc
+                .nodes
+                .iter()
+                .position(|node| node.key.as_deref() == Some(name))
+                .unwrap();
+            let table = TableData::new(&doc, id);
+            assert_eq!(table.rows.len(), expected_rows, "{name}");
+            let items = doc.value(id).as_array().unwrap();
+            for ((cells, node_id), item) in table.rows.iter().zip(&table.node_ids).zip(items) {
+                assert_eq!(doc.value(*node_id), item, "inspect row of {name}");
+                let mut expected_cells = Vec::new();
+                if name == "mixed" {
+                    assert_eq!(cells[1], item.to_string());
+                } else {
+                    for (header, sub) in table.headers.iter().zip(&table.sub_headers) {
+                        if let Some(keys) = sub {
+                            for key in keys {
+                                expected_cells.push(
+                                    item.get(header)
+                                        .and_then(|value| value.get(key))
+                                        .map(Value::to_string)
+                                        .unwrap_or_else(|| "—".into()),
+                                );
+                            }
+                        } else {
+                            expected_cells.push(
+                                item.get(header)
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "—".into()),
+                            );
+                        }
+                    }
+                    assert_eq!(*cells, expected_cells, "table values of {name}");
+                }
+            }
+            let mut leaf = 0;
+            for ((header, sub), width) in table
+                .headers
+                .iter()
+                .zip(&table.sub_headers)
+                .zip(&table.header_widths)
+            {
+                let count = sub.as_ref().map_or(1, Vec::len);
+                assert_eq!(
+                    *width,
+                    table.widths[leaf..leaf + count].iter().sum::<usize>() + 3 * (count - 1)
+                );
+                assert!(*width >= header.width());
+                leaf += count;
+            }
+            if name == "wide_services" {
+                assert!(table.headers.len() >= 18);
+                for group in ["resources", "latency_ms"] {
+                    let column = table
+                        .headers
+                        .iter()
+                        .position(|header| header == group)
+                        .unwrap();
+                    assert!(table.sub_headers[column].is_some());
+                }
+                let incident = table
+                    .headers
+                    .iter()
+                    .position(|header| header == "incident_reference")
+                    .unwrap();
+                let leaf = table.sub_headers[..incident]
+                    .iter()
+                    .map(|sub| sub.as_ref().map_or(1, Vec::len))
+                    .sum::<usize>();
+                assert_eq!(table.rows[0][leaf], "—");
+                assert_eq!(table.rows[11][leaf], "\"INC-2048\"");
+            }
+            if name == "grouped_headers" {
+                assert!(table.sub_headers.iter().filter(|sub| sub.is_some()).count() >= 2);
+            }
+            if name == "long_jobs" {
+                assert_eq!(
+                    doc.value(*table.node_ids.last().unwrap())["job_id"],
+                    "JOB-0064"
+                );
+            }
+            if name == "long_values" {
+                let description = table
+                    .headers
+                    .iter()
+                    .position(|header| header == "description")
+                    .unwrap();
+                let leaf = table.sub_headers[..description]
+                    .iter()
+                    .map(|sub| sub.as_ref().map_or(1, Vec::len))
+                    .sum::<usize>();
+                assert!(table.widths[leaf] > 2_000);
+                assert!(table.rows[2][leaf].width() < 100);
+            }
+        }
     }
 
     #[test]

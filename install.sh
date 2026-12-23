@@ -15,7 +15,12 @@ cargo build --release --locked --target "$host_target" \
     --target-dir "$build_dir" --manifest-path "$script_dir/Cargo.toml"
 mkdir -p "$install_dir"
 install -m 755 "$build_dir/$host_target/release/mwt-jv" "$install_dir/mwt-jv"
-ln -sfn "$install_dir/mwt-jv" "$install_dir/jv"
+alias_path="$install_dir/jv"
+if [[ ! -e "$alias_path" && ! -L "$alias_path" ]]; then
+    ln -s "$install_dir/mwt-jv" "$alias_path"
+elif [[ ! -L "$alias_path" ]] || [[ "$(readlink "$alias_path")" != "$install_dir/mwt-jv" ]]; then
+    printf 'Preserved existing %s; use mwt-jv to launch the viewer.\n' "$alias_path" >&2
+fi
 "$install_dir/mwt-jv" --init-config
 printf 'Installed %s\n' "$install_dir/mwt-jv"
 case ":${PATH}:" in

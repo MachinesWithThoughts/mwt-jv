@@ -12,7 +12,7 @@ pub enum Action {
 
 pub struct Options {
     pub input: Option<OsString>,
-    pub theme: Option<usize>,
+    pub theme: Option<String>,
     pub action: Action,
     pub config_path: Option<std::path::PathBuf>,
 }
@@ -60,10 +60,12 @@ impl Options {
                             .next()
                             .ok_or("--theme requires a theme name; use --list-themes")?;
                         let name = name.to_str().ok_or("Theme names must be valid UTF-8")?;
-                        options.theme =
-                            Some(theme::find(name).ok_or_else(|| {
-                                format!("Unknown theme '{name}'; use --list-themes")
-                            })?);
+                        if theme::find(name).is_none() && !theme::valid_gallery_id(name) {
+                            return Err(format!(
+                                "Unknown theme '{name}'; use --list-themes or a gallery ID such as base16-ocean"
+                            ));
+                        }
+                        options.theme = Some(name.into());
                         continue;
                     }
                     Some(option) if option.starts_with('-') && option != "-" => {
@@ -90,7 +92,7 @@ mod tests {
     fn theme_flags_work_with_files_and_stdin() {
         let options = parse(&["data.json", "--theme", "nord"]).unwrap();
         assert_eq!(options.input, Some("data.json".into()));
-        assert_eq!(options.theme, theme::find("nord"));
+        assert_eq!(options.theme.as_deref(), Some("nord"));
         assert_eq!(
             parse(&["--list-themes"]).unwrap().action,
             Action::ListThemes
@@ -104,6 +106,28 @@ mod tests {
             Some("--filename.json".into())
         );
     }
+    #[test]
+    fn gallery_ids_work_with_files_stdin_and_theme_listing() {
+        for id in ["base16-ocean", "base24-dracula", "tinted8-catppuccin-latte"] {
+            for input in ["data.json", "-"] {
+                let options = parse(&["--theme", id, input]).unwrap();
+                assert_eq!(options.theme.as_deref(), Some(id));
+                assert_eq!(options.input, Some(input.into()));
+            }
+        }
+        let options = parse(&["--theme", "base16-ocean", "--list-themes"]).unwrap();
+        assert_eq!(options.theme.as_deref(), Some("base16-ocean"));
+        assert_eq!(options.action, Action::ListThemes);
+        for name in [
+            "../ocean",
+            "base16-../../bad",
+            "https://example.test/theme",
+            "base16-",
+        ] {
+            assert!(parse(&["--theme", name]).is_err());
+        }
+    }
+
     #[test]
     fn rejects_demo_unknown_themes_and_missing_values() {
         for args in [
