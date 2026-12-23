@@ -6,6 +6,7 @@
 - Rework the README around viewer features, with screenshots of the normal tree view in dark and light themes.
 - Separate opening JSON with a theme from downloading a gallery palette without an input document. Clarify that command-line themes do not change the saved preference.
 - Point the package's repository link at the public GitHub source.
+- Document source installation through the public `MachinesWithThoughts/mwt-jv-tap` Homebrew tap; no private checkout is needed.
 
 Upgrade note: an existing configuration that selects the removed `mwt` theme must select a remaining palette, such as `dracula` or `nord`, in `configuration.json`. Other customized bindings can remain unchanged.
 
