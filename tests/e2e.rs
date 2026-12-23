@@ -153,6 +153,7 @@ fn invalid_arguments_fail_on_stderr_before_configuration_is_created() {
     for (args, message) in [
         (vec!["--not-an-option"], "Unknown option"),
         (vec!["--theme"], "--theme requires a theme name"),
+        (vec!["--theme", "mwt"], "Unknown theme"),
         (vec!["--config"], "--config requires a path"),
         (vec!["first.json", "second.json"], "Expected one input file"),
         (vec!["--theme", "base16-../../escape"], "Unknown theme"),
@@ -281,7 +282,7 @@ fn uncached_gallery_requests_fail_without_curl_and_leave_no_cache_entry() {
     assert!(!sandbox.default_config().exists());
     let output = sandbox.run(&["--list-themes"], None);
     assert!(
-        succeeded(&output)
+        !succeeded(&output)
             .lines()
             .any(|line| line.split_whitespace().next() == Some("mwt"))
     );

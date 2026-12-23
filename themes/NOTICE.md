@@ -7,8 +7,7 @@ Gogh's MIT license is reproduced in `LICENSE-Gogh-MIT`.
 Theme names identify their respective upstream color schemes.
 
 These are 30 familiar, widely used editor and terminal palettes, not a measured
-ranking of the world's 30 most popular themes. The original MWT palette is also
-included, making 31 choices.
+ranking of the world's 30 most popular themes.
 
 Palette colors are mapped to the nearest fixed xterm-256 color (indexes 16–255).
 The terminal's customizable first 16 colors are avoided. Foreground and syntax

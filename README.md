@@ -2,16 +2,17 @@
 
 Machines With Thoughts JSON Viewer (`mwt-jv`) is a Rust terminal JSON viewer built with [Ratatui](https://ratatui.rs/) and Crossterm. Browse highlighted JSON, fold nested containers, or inspect any node as a table.
 
-The top-right corner shows the version, build timestamp in UTC, and relative build age (for example, `v0.1.2 · built 2026-12-22 17:49:49 UTC (5m ago)`). The age updates while the app is idle. Narrow terminals show a compact version and age. `--version` also prints build information. The timestamp is embedded at build time; unchanged builds retain their timestamp. Reproducible builds can set `SOURCE_DATE_EPOCH` to Unix seconds.
+Current version: **v0.1.3**. See the [release history](HISTORY.md) for changes and upgrade notes.
 
-## v0.1.2
+## Features
 
-- Download Base16, Base24, and Tinted8 themes from the Tinted Themes Gallery, cache them for offline use, and preserve their exact RGB backgrounds.
-- Use Ctrl+F / Ctrl+B to page down / up and < / > to select the first / last row.
-- Read reorganized command-line help and grouped built-in help with highlighted keys, wrapping, and scrolling.
-- Inspect wider tables with aligned grouped headers and scrolling beyond 65,535 columns; table layout is cached and padding is viewport-bounded.
-- Preserve unrelated `jv` commands during installation and configuration symlinks when saving themes.
-- Explore expanded sample tables and executable-level end-to-end test coverage.
+- **Explore JSON as a tree.** Fold branches, expand to a chosen nesting depth, and follow stable line numbers, depth markers, and JSON Pointers.
+- **Switch any node to a table.** Browse arrays of objects with grouped column headers, inspect mixed arrays, and scroll wide values without truncation.
+- **Navigate your way.** Use the mouse, arrow keys, Vim-style movement, page shortcuts, and configurable key and mouse bindings.
+- **Make it readable.** Choose from 30 bundled themes, preview palettes live in the searchable picker, and save your preference.
+- **Bring gallery colors offline.** Download Base16, Base24, and Tinted8 palettes from the Tinted Themes Gallery and reuse cached themes without a connection.
+- **Keep your input untouched.** Open a local file or pipe JSON through standard input; the viewer never modifies the document.
+- **Get help in context.** Open grouped, scrollable help with your configured shortcuts highlighted.
 
 ## Install
 
@@ -75,6 +76,26 @@ Containers use **▶** when collapsed and **▼** when expanded. Left-click a ro
 
 Press **0–9** to expand the whole hierarchy through that nesting depth: **0** collapses the root, **1** reveals its children, **2** reveals grandchildren, and so on. Containers at the chosen depth remain collapsed. Selection stays on the current node if visible, or moves to its nearest visible ancestor. A number key in table mode returns to the hierarchy at that depth.
 
+### Tree view screenshots
+
+Both screenshots show the normal tree view in **v0.1.3**, using the bundled [demo JSON](examples/demo.json), not a table or the theme picker.
+
+Open the demo with Nord to see highlighted values, stable line numbers, depth markers, and folded nested containers:
+
+```sh
+./run.sh --theme nord examples/demo.json
+```
+
+![Normal JSON tree in Nord, showing syntax-highlighted values, line numbers, nesting depths, and expandable object and array branches.](docs/screenshots/tree-overview.png)
+
+Press **3** to expand through nesting depth three. This light-theme example exposes the user records while keeping their deeper contact objects folded:
+
+```sh
+./run.sh --theme catppuccin-latte examples/demo.json
+```
+
+![Expanded JSON tree in Catppuccin Latte, showing user records and scalar values while deeper contact objects remain folded.](docs/screenshots/tree-expanded.png)
+
 ## Table mode
 
 Select a node and press **t**. Press **t** again, **Esc**, or Shift+left-click to return to the same tree selection.
@@ -110,25 +131,42 @@ Press **Esc**, select `mixed`, and press **t** to see the **Index / Value** layo
 
 Press **T** (Shift+t) or **F2** in either view to open the theme picker, including bundled and previously downloaded themes. Type to filter, use **↑/↓** to preview live, and press **Enter** to apply and save. **Esc** cancels the preview and restores the previous theme. The document selection, folds, and table mode remain intact.
 
+### Choose a theme while viewing JSON
+
+The final argument is the **JSON document to open**, not a theme file. `--theme` chooses how the document is displayed. Opening the viewer needs JSON from a file or standard input; downloading and caching a palette alone uses `--theme ID --list-themes` and needs neither. To choose and save a default while viewing JSON, use the picker.
+
 ```sh
+# List bundled and cached themes; no JSON file is needed:
 ./run.sh --list-themes
-./run.sh --theme catppuccin-mocha path/to/file.json
+
+# Open the bundled demo using a built-in theme:
+./run.sh --theme catppuccin-mocha examples/demo.json
+
+# With the installed command, open your own document using Nord:
 mwt-jv --theme nord path/to/file.json
+
+# Or pipe JSON instead of naming an input file:
+cat examples/demo.json | mwt-jv --theme nord
 ```
 
-The picker saves your choice in `~/.config/mwt-jv/configuration.json`. A command-line theme overrides the saved choice for that launch. If saving fails, the active theme still works and the status bar reports the error.
+Dracula is the default. The picker saves your choice in `~/.config/mwt-jv/configuration.json`. A command-line theme overrides the saved choice only for that launch; it does not change the saved default. If saving fails, the active theme still works and the status bar reports the error. Existing configuration files must name a theme from `--list-themes`.
 
 ### Download gallery themes
 
 Browse the [Tinted Themes Gallery](https://tinted-theming.github.io/tinted-gallery/) and pass the scheme's exact ID to `--theme`. Base16, Base24, and Tinted8 schemes are supported. Existing bundled names such as `nord` still select the bundled palette; use a prefixed ID for a gallery variant.
 
+Use `--theme ID --list-themes` to **download and cache a palette without opening a JSON document**:
+
+```sh
+./run.sh --theme base16-ocean --list-themes
+./run.sh --theme base24-dracula --list-themes
+./run.sh --theme tinted8-catppuccin-latte --list-themes
+```
+
+These commands do not need an input file and do not change your saved default. When you want to view a document, add its path:
+
 ```sh
 ./run.sh --theme base16-ocean examples/demo.json
-./run.sh --theme base24-dracula examples/demo.json
-./run.sh --theme tinted8-catppuccin-latte examples/demo.json
-# Download without opening the viewer, then list locally available themes:
-./run.sh --theme base16-ocean --list-themes
-./run.sh --list-themes
 ```
 
 The first use of an uncached gallery ID downloads palette data over HTTPS using `curl`. The gallery script is read as data, never executed, and no JSON document contents are sent. Unknown IDs, failed downloads, and invalid palettes produce an error before entering the TUI rather than silently substituting another theme.
@@ -140,8 +178,6 @@ The picker can preview and save downloaded themes like bundled themes. A command
 Gallery palettes use RGB colors to preserve authored backgrounds, including subtle dark tints. Foreground and selection colors are repaired only when needed for readable contrast; the background remains unchanged. Bundled palettes retain their xterm-256 colors.
 
 ### Bundled presets
-
-The original **MWT** theme is included alongside these **30 popular presets**:
 
 | | | |
 | --- | --- | --- |

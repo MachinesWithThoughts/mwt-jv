@@ -105,7 +105,6 @@ mod tests {
 
     #[test]
     fn all_presets_use_readable_256_color_palettes() {
-        assert_eq!(THEMES.len(), 31);
         assert_eq!(
             THEMES
                 .iter()

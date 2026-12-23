@@ -1,12 +1,7 @@
 // Preset terminal palettes adapted from Gogh; see themes/NOTICE.md.
 use super::Theme;
 
-pub const THEMES: [Theme; 31] = [
-    Theme::indexed(
-        "mwt",
-        "MWT (default)",
-        [233, 253, 236, 246, 80, 111, 150, 222, 183],
-    ),
+pub const THEMES: [Theme; 30] = [
     Theme::indexed(
         "dracula",
         "Dracula",

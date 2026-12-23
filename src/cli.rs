@@ -134,6 +134,7 @@ mod tests {
             &["--demo"][..],
             &["--theme"],
             &["--theme", "missing"],
+            &["--theme", "mwt"],
             &["a.json", "b.json"],
         ] {
             assert!(parse(args).is_err());

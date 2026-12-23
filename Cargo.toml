@@ -1,11 +1,11 @@
 [package]
 name = "mwt-jv"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.88"
 description = "Machines With Thoughts JSON Viewer — an interactive JSON terminal viewer"
 license = "MIT"
-repository = "https://forgejo.tam.net/tamclaw/mwt-jv"
+repository = "https://github.com/MachinesWithThoughts/mwt-jv"
 readme = "README.md"
 keywords = ["json", "terminal", "tui", "viewer", "table"]
 categories = ["command-line-utilities", "visualization"]
@@ -17,6 +17,7 @@ include = [
     "/src/**",
     "/LICENSE",
     "/README.md",
+    "/HISTORY.md",
     "/configuration.example.json",
     "/examples/demo.json",
     "/tests/e2e.rs",

@@ -1,0 +1,26 @@
+# Release History
+
+## v0.1.3 (unreleased)
+
+- Remove the original MWT palette from the bundled themes and command-line selections. Dracula is now the default among the 30 bundled presets.
+- Rework the README around viewer features, with screenshots of the normal tree view in dark and light themes.
+- Separate opening JSON with a theme from downloading a gallery palette without an input document. Clarify that command-line themes do not change the saved preference.
+- Point the package's repository link at the public GitHub source.
+
+Upgrade note: an existing configuration that selects the removed `mwt` theme must select a remaining palette, such as `dracula` or `nord`, in `configuration.json`. Other customized bindings can remain unchanged.
+
+## v0.1.2 - 2026-12-22
+
+- Add Base16, Base24, and Tinted8 gallery downloads with offline caching and exact RGB backgrounds.
+- Add Ctrl+F / Ctrl+B paging and < / > first/last-row navigation.
+- Reorganize command-line and in-app help, including highlighted shortcuts, wrapping, and scrolling.
+- Improve wide-table scrolling, Unicode grouped headers, and long-value rendering.
+- Preserve unrelated `jv` commands during installation and configuration symlinks when saving themes.
+- Expand the sample document and executable-level test coverage.
+
+## v0.1.1 - 2026-12-22
+
+- Publish the initial public source distribution of the Rust terminal JSON viewer.
+- Provide a syntax-highlighted, foldable tree with stable line numbers, nesting depths, and JSON Pointers.
+- Support table views for objects, arrays, and scalar values, including grouped headers and horizontal scrolling.
+- Include keyboard and mouse navigation, a live theme picker, configurable bindings, local-file and standard-input loading, and source installation scripts.

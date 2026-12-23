@@ -740,7 +740,7 @@ mod tests {
             assert!(error.contains("key_mappings.tree.expand_all"), "{error}");
             assert!(error.contains(binding), "{error}");
             assert!(error.contains("resulting character"), "{error}");
-            assert!(save_theme(&path, "mwt").is_err());
+            assert!(save_theme(&path, "nord").is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), input);
         }
         clean(&path);
@@ -947,7 +947,7 @@ mod tests {
                 error.contains("configuration.json"),
                 "include the failing path: {error}"
             );
-            assert!(save_theme(&path, "mwt").is_err());
+            assert!(save_theme(&path, "nord").is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), input);
         }
         clean(&path);
@@ -1038,7 +1038,7 @@ mod tests {
                 load_error.contains(&path.display().to_string()),
                 "{load_error}"
             );
-            let error = save_theme(&path, "mwt").unwrap_err().to_string();
+            let error = save_theme(&path, "nord").unwrap_err().to_string();
             assert!(error.contains(&path.display().to_string()), "{error}");
             assert!(
                 error.contains("cannot resolve configuration target"),
