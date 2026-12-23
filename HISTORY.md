@@ -1,6 +1,6 @@
 # Release History
 
-## v0.1.3 (unreleased)
+## v0.1.3
 
 - Remove the original MWT palette from the bundled themes and command-line selections. Dracula is now the default among the 30 bundled presets.
 - Rework the README around viewer features, with screenshots of the normal tree view in dark and light themes.
