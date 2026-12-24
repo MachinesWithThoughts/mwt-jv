@@ -116,7 +116,57 @@ Select a node and press **t**. Press **t** again, **Esc**, or Shift+left-click t
 - Other arrays use **Index / Value** columns, including mixed arrays and arrays of empty objects.
 - Scalars use a single **Value** cell. Empty containers show an empty-state message.
 
-When every value in a column is a flat object (or null) with the same keys, the column breaks out into its own sub-columns: the object's keys become a second header row beneath the column name, and missing or null values render as `—` across those sub-columns. The demo's `users` table does this for `contact`. Deeper objects and non-empty arrays stay as compact raw JSON in a single cell, with syntax highlighting. Values are not truncated: scroll horizontally to see wide cells and additional columns. Each table row retains its source line number and depth. **Enter** opens the selected row's node in the tree.
+When every present, non-null value in a column is a non-empty flat object with the same keys in the same order, the column breaks out into grouped sub-columns. Missing or null parent values render as `—` across those sub-columns. The demo's `users` table does this for `contact`. Deeper objects and non-empty arrays stay as compact raw JSON in a single cell, with syntax highlighting. Values are not truncated: scroll horizontally to see wide cells and additional columns. Each table row retains its source line number and depth. **Enter** opens the selected row's node in the tree.
+
+### Missing, additional, and mismatched fields
+
+An array of objects does not need a uniform schema. The viewer scans **all rows** and creates the union of top-level keys in first-seen order, not just the keys in the first row. A later key adds a column; rows without that key display `—`. Fields are matched by name, not by their position within each object.
+
+```json
+[
+  {"name": "Ada", "age": 36},
+  {"name": "Ben", "city": "London"},
+  {"name": "Cy", "age": null, "active": true}
+]
+```
+
+This produces:
+
+| name | age | city | active |
+| --- | --- | --- | --- |
+| `"Ada"` | `36` | — | — |
+| `"Ben"` | — | `"London"` | — |
+| `"Cy"` | `null` | — | `true` |
+
+Missing and explicit null are distinct: **missing** is `—`, while **present null** is `null` in an ordinary cell. Values such as `0`, `false`, `""`, `[]`, and `{}` are real values, not missing data. A literal string containing a dash appears quoted, so it is distinguishable from a missing-cell marker. Fields may also have different types between rows; the viewer preserves their JSON representation rather than coercing them to a common type.
+
+Nested objects follow a stricter rule than top-level columns:
+
+- Grouped sub-columns require every present, non-null parent value to be a non-empty flat object with identical keys **and key order**. Flat leaves may be scalars, null, or empty containers; there must be at least one qualifying object.
+- A missing or null parent is tolerated and displays `—` in every grouped sub-column. An explicit null *inside* a qualifying object remains `null` in that sub-cell.
+- A missing or extra nested key, reordered nested keys, an empty parent object, a scalar, a non-empty array, or a deeper object prevents grouping for the **entire column**. It remains one column of compact JSON; nested keys are not unioned. In that ordinary column, a missing parent is `—` and a null parent is `null`.
+- If even one array element is not an object, the whole array uses **Index / Value**, retaining each object as JSON rather than creating field columns. Arrays containing only empty objects also use Index / Value so every row remains inspectable.
+
+Try the complete [mismatched-fields example](examples/mismatched-fields.json):
+
+```sh
+./run.sh examples/mismatched-fields.json
+```
+
+Press **1** to show the root children, select one of these arrays, and press **t**:
+
+| Example array | What to inspect |
+| --- | --- |
+| `top_level_fields` | The four-column table above: later keys add columns; absent values differ from null. |
+| `grouped_fields` | `contact.email` / `contact.city` group together; Ada's null city stays `null`, while Cy's null contact and Dee's missing contact fill both sub-columns with `—`. |
+| `nested_mismatches` | Ben lacks `contact.city` and Cy adds `contact.phone`; all contacts stay in one JSON column. Dee has `null`; Eli has `—`. |
+| `reordered_nested_fields` | Both contacts have the same keys in different orders, so they stay as JSON cells under the current grouping rule. |
+| `empty_nested_objects` | An empty contact object prevents grouping for the whole column; it stays visible as `{}`. |
+| `mixed_field_types` | One field preserves objects, strings, numbers, booleans, null, a missing value, arrays, empty containers, a deeper object, and a literal dash string without losing their types. |
+| `mixed_array` | Objects alongside null, a string, and a number use Index / Value. |
+| `empty_objects` | Empty objects remain separate inspectable rows. |
+
+Use **Left / Right** to scroll wide JSON cells, **Enter** to inspect a row in the tree, and **Esc** to return from table mode. No input fields are discarded or rewritten.
 
 ### Wider demo tables
 

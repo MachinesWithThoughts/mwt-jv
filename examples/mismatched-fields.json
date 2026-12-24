@@ -1,0 +1,50 @@
+{
+  "top_level_fields": [
+    {"name": "Ada", "age": 36},
+    {"name": "Ben", "city": "London"},
+    {"name": "Cy", "age": null, "active": true}
+  ],
+  "grouped_fields": [
+    {"name": "Ada", "contact": {"email": "ada@example.test", "city": null}},
+    {"name": "Ben", "contact": {"email": "ben@example.test", "city": "London"}},
+    {"name": "Cy", "contact": null},
+    {"name": "Dee"}
+  ],
+  "nested_mismatches": [
+    {"name": "Ada", "contact": {"email": "ada@example.test", "city": "London"}},
+    {"name": "Ben", "contact": {"email": "ben@example.test"}},
+    {"name": "Cy", "contact": {"email": "cy@example.test", "city": "Paris", "phone": "+1-202-555-0100"}},
+    {"name": "Dee", "contact": null},
+    {"name": "Eli"}
+  ],
+  "reordered_nested_fields": [
+    {"name": "Ada", "contact": {"email": "ada@example.test", "city": "London"}},
+    {"name": "Ben", "contact": {"city": "Paris", "email": "ben@example.test"}}
+  ],
+  "empty_nested_objects": [
+    {"name": "Ada", "contact": {}},
+    {"name": "Ben", "contact": {"email": "ben@example.test"}}
+  ],
+  "mixed_field_types": [
+    {"name": "Ada", "value": {"code": 7}},
+    {"name": "Ben", "value": "pending"},
+    {"name": "Cy", "value": 0},
+    {"name": "Dee", "value": false},
+    {"name": "Eli", "value": ""},
+    {"name": "Fay", "value": null},
+    {"name": "Gus"},
+    {"name": "Hal", "value": [1, 2]},
+    {"name": "Ira", "value": {"nested": {"code": 9}}},
+    {"name": "Jan", "value": []},
+    {"name": "Kay", "value": {}},
+    {"name": "Lee", "value": "\u2014"}
+  ],
+  "mixed_array": [
+    {"name": "Ada", "age": 36},
+    {"name": "Ben", "city": "London"},
+    null,
+    "not an object",
+    42
+  ],
+  "empty_objects": [{}, {}]
+}

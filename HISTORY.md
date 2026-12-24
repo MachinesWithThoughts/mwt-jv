@@ -1,5 +1,9 @@
 # Release History
 
+## Unreleased
+
+- Explain top-level missing/additional fields, nested shape and key-order mismatches, null handling, and mixed-type table fallbacks in the README, with a complete `examples/mismatched-fields.json` walkthrough. No table behavior changes.
+
 ## v0.1.3
 
 - Remove the original MWT palette from the bundled themes and command-line selections. Dracula is now the default among the 30 bundled presets.

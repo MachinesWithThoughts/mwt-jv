@@ -333,6 +333,104 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn mismatched_fields_example_preserves_missing_null_and_nested_shapes() {
+        let doc = Document::new(
+            serde_json::from_str(include_str!("../examples/mismatched-fields.json")).unwrap(),
+        );
+        let table = |name: &str| {
+            let id = doc
+                .nodes
+                .iter()
+                .position(|node| node.pointer == format!("/{name}"))
+                .unwrap();
+            TableData::new(&doc, id)
+        };
+        let top = table("top_level_fields");
+        assert_eq!(top.headers, ["name", "age", "city", "active"]);
+        assert_eq!(
+            top.rows,
+            vec![
+                vec!["\"Ada\"", "36", "—", "—"],
+                vec!["\"Ben\"", "—", "\"London\"", "—"],
+                vec!["\"Cy\"", "null", "—", "true"],
+            ]
+        );
+        let grouped = table("grouped_fields");
+        assert_eq!(
+            grouped.sub_headers,
+            [None, Some(vec!["email".into(), "city".into()])]
+        );
+        assert_eq!(
+            grouped.rows,
+            vec![
+                vec!["\"Ada\"", "\"ada@example.test\"", "null"],
+                vec!["\"Ben\"", "\"ben@example.test\"", "\"London\""],
+                vec!["\"Cy\"", "—", "—"],
+                vec!["\"Dee\"", "—", "—"],
+            ]
+        );
+        for name in [
+            "nested_mismatches",
+            "reordered_nested_fields",
+            "empty_nested_objects",
+            "mixed_field_types",
+        ] {
+            let actual = table(name);
+            let field = if name == "mixed_field_types" {
+                "value"
+            } else {
+                "contact"
+            };
+            assert_eq!(actual.headers, ["name", field]);
+            assert!(!actual.has_sub_headers(), "{name}");
+            for (row, source) in actual.rows.iter().zip(doc.value[name].as_array().unwrap()) {
+                assert_eq!(
+                    row[1],
+                    source
+                        .get(field)
+                        .map(Value::to_string)
+                        .unwrap_or_else(|| "—".into()),
+                    "{name}"
+                );
+            }
+        }
+        assert_eq!(table("nested_mismatches").rows[3][1], "null");
+        assert_eq!(table("nested_mismatches").rows[4][1], "—");
+        let mixed = table("mixed_field_types");
+        assert_eq!(
+            mixed
+                .rows
+                .iter()
+                .map(|row| row[1].as_str())
+                .collect::<Vec<_>>(),
+            [
+                "{\"code\":7}",
+                "\"pending\"",
+                "0",
+                "false",
+                "\"\"",
+                "null",
+                "—",
+                "[1,2]",
+                "{\"nested\":{\"code\":9}}",
+                "[]",
+                "{}",
+                "\"—\"",
+            ]
+        );
+        for name in ["mixed_array", "empty_objects"] {
+            let actual = table(name);
+            assert_eq!(actual.headers, ["Index", "Value"]);
+            let source = doc.value[name].as_array().unwrap();
+            assert_eq!(actual.rows.len(), source.len());
+            for (index, (row, value)) in actual.rows.iter().zip(source).enumerate() {
+                assert_eq!(row, &[index.to_string(), value.to_string()]);
+                assert_eq!(doc.value(actual.node_ids[index]), value);
+            }
+        }
+    }
+
+    #[test]
     fn stable_lines_depth_and_pointer_escaping() {
         let doc = Document::new(json!({"a/b~": [1, {"x": true}], "empty": {}}));
         assert_eq!(
