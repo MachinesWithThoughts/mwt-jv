@@ -99,11 +99,19 @@ For example, this input:
 
 The complete [`examples/events.ndjson`](examples/events.ndjson) fixture contains start, progress, and finish records, evolving fields, a nested object, an array, and a blank line. It appears as an array with four rows. Each record must fit on one physical line; pretty-printed multi-line JSON remains supported as a regular JSON document when it is one complete document. If a non-empty line is invalid, the error includes the source and physical line number. Empty or whitespace-only input is rejected.
 
+The [`examples/caddy-access.log`](examples/caddy-access.log) fixture contains 100 sanitized Caddy access records. It keeps realistic nested `request`, `headers`, `tls`, and `resp_headers` structures while replacing addresses, domains, timestamps, tracing values, and other identifying data with example values:
+
+```sh
+./run.sh examples/caddy-access.log
+```
+
+Select the root array, press **t**, and repeat **t** to expand all request and response fields one level at a time. Press **Esc** to back out one expansion level.
+
 ## Tree mode
 
 Strings, object keys, numbers, booleans, and null have distinct colors. Each row shows a **line number** and **nesting depth** in the left gutter. Line numbers refer to JSON formatted with two-space indentation, rather than the original file layout; they stay fixed when branches collapse. Root depth is zero. The status bar shows the selected node's line and depth, and the header shows its JSON Pointer.
 
-Containers use **▶** when collapsed and **▼** when expanded. Left-click a row to highlight it. Shift+left-click a row to open the selected JSON; repeat it in a table to drill into the selected embedded JSON. Double-click a row or single-click its triangle to expand or collapse it. You can also use the keyboard. The triangles use text presentation and a fixed-width slot so highlighting a row does not shift its text. Empty objects and arrays render inline. The first two levels start expanded; deeper containers start collapsed.
+Containers use **▶** when collapsed and **▼** when expanded. Left-click a row to highlight it. Shift+left-click a row to open the selected JSON; repeat it in a table to expand all embedded JSON fields one level at a time. Double-click a row or single-click its triangle to expand or collapse it. You can also use the keyboard. The triangles use text presentation and a fixed-width slot so highlighting a row does not shift its text. Empty objects and arrays render inline. The first two levels start expanded; deeper containers start collapsed.
 
 Press **0–9** to expand the whole hierarchy through that nesting depth: **0** collapses the root, **1** reveals its children, **2** reveals grandchildren, and so on. Containers at the chosen depth remain collapsed. Selection stays on the current node if visible, or moves to its nearest visible ancestor. A number key in table mode returns to the hierarchy at that depth.
 

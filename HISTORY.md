@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add `examples/events.ndjson`, a complete line-delimited fixture with evolving fields, nested data, arrays, and a blank line.
+- Add `examples/caddy-access.log`, a 100-record sanitized Caddy access-log fixture with nested request, header, TLS, and response-header data.
 - Add progressive `t` expansion for embedded JSON: each press expands all object and array fields one level, and `Esc` returns one expansion level at a time.
 - Add automatic NDJSON input detection: non-empty lines become a root array after regular JSON parsing fails; blank lines and a leading UTF-8 BOM are accepted, with physical line errors.
 - Explain top-level missing/additional fields, nested shape and key-order mismatches, null handling, and mixed-type table fallbacks in the README, with a complete `examples/mismatched-fields.json` walkthrough.
