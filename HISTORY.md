@@ -1,6 +1,6 @@
 # Release History
 
-## Unreleased
+## v0.1.6 - 2026-12-24
 
 - Add `examples/events.ndjson`, a complete line-delimited fixture with evolving fields, nested data, arrays, and a blank line.
 - Add `examples/caddy-access.log`, a 100-record sanitized Caddy access-log fixture with nested request, header, TLS, and response-header data.
