@@ -2,7 +2,7 @@
 
 Machines With Thoughts JSON Viewer (`mwt-jv`) is a Rust terminal JSON viewer built with [Ratatui](https://ratatui.rs/) and Crossterm. Browse highlighted JSON, fold nested containers, or inspect any node as a table.
 
-Current version: **v0.1.4**. See the [release history](HISTORY.md) for changes and upgrade notes.
+Current version: **v0.1.5**. See the [release history](HISTORY.md) for changes and upgrade notes.
 
 ## Features
 
@@ -25,7 +25,7 @@ brew tap MachinesWithThoughts/mwt-jv-tap
 brew install --build-from-source machineswiththoughts/mwt-jv-tap/mwt-jv
 ```
 
-This formula builds the public v0.1.4 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
+This formula builds the public v0.1.5 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
 
 ### Cargo (macOS and Linux)
 
@@ -103,7 +103,7 @@ appears as an array with three rows. Each record must fit on one physical line; 
 
 Strings, object keys, numbers, booleans, and null have distinct colors. Each row shows a **line number** and **nesting depth** in the left gutter. Line numbers refer to JSON formatted with two-space indentation, rather than the original file layout; they stay fixed when branches collapse. Root depth is zero. The status bar shows the selected node's line and depth, and the header shows its JSON Pointer.
 
-Containers use **▶** when collapsed and **▼** when expanded. Left-click a row to highlight it. Shift+left-click a row to toggle table mode. Double-click a row or single-click its triangle to expand or collapse it. You can also use the keyboard. The triangles use text presentation and a fixed-width slot so highlighting a row does not shift its text. Empty objects and arrays render inline. The first two levels start expanded; deeper containers start collapsed.
+Containers use **▶** when collapsed and **▼** when expanded. Left-click a row to highlight it. Shift+left-click a row to open the selected JSON; repeat it in a table to drill into the selected embedded JSON. Double-click a row or single-click its triangle to expand or collapse it. You can also use the keyboard. The triangles use text presentation and a fixed-width slot so highlighting a row does not shift its text. Empty objects and arrays render inline. The first two levels start expanded; deeper containers start collapsed.
 
 Press **0–9** to expand the whole hierarchy through that nesting depth: **0** collapses the root, **1** reveals its children, **2** reveals grandchildren, and so on. Containers at the chosen depth remain collapsed. Selection stays on the current node if visible, or moves to its nearest visible ancestor. A number key in table mode returns to the hierarchy at that depth.
 
@@ -186,7 +186,7 @@ Press **1** to show the root children, select one of these arrays, and press **t
 | `mixed_array` | Objects alongside null, a string, and a number use Index / Value. |
 | `empty_objects` | Empty objects remain separate inspectable rows. |
 
-Use **Left / Right** to scroll wide JSON cells, **Enter** to inspect a row in the tree, and **Esc** to return from table mode. No input fields are discarded or rewritten.
+Use **Left / Right** to scroll wide JSON cells, **t** to open the selected JSON and repeatedly drill into embedded JSON, **Enter** to inspect a row in the tree, and **Esc** to return one JSON level at a time. No input fields are discarded or rewritten.
 
 ### Wider demo tables
 
@@ -325,12 +325,13 @@ Double-click timing accepts 1–2000 milliseconds; wheel movement accepts 1–10
 | Space / Enter | Toggle selected container in tree mode |
 | Left-click row | Highlight row |
 | Double-click row | Toggle fold |
-| Shift+left-click row | Toggle table |
+| Shift+left-click row | Open selected JSON; drill into embedded JSON in table mode |
 | Click triangle | Toggle container |
 | Mouse wheel | Move selection |
-| t | Toggle table for selected node |
+| t | Open selected JSON; repeat to drill into embedded JSON |
 | T / F2 | Open theme picker |
 | Enter in table | Inspect selected row in tree |
+| Esc in table | Return one JSON level |
 | ← / → or h / l in table | Scroll horizontally |
 | Shift+← / Shift+→ | Scroll horizontally in either mode |
 | 0–9 | Expand hierarchy through nesting depth |

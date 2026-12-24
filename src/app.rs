@@ -38,6 +38,8 @@ pub struct App {
     pub table: Option<TableData>,
     pub table_selected: usize,
     pub table_top: usize,
+    table_root: Option<usize>,
+    table_stack: Vec<TableLevel>,
     pub help: bool,
     help_tab: usize,
     help_top: usize,
@@ -60,6 +62,14 @@ struct ThemePicker {
     selected: usize,
     filter: String,
     top: usize,
+}
+
+#[derive(Clone, Copy)]
+struct TableLevel {
+    root_id: usize,
+    selected: usize,
+    top: usize,
+    horizontal: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,6 +112,8 @@ impl App {
             table: None,
             table_selected: 0,
             table_top: 0,
+            table_root: None,
+            table_stack: Vec::new(),
             help: false,
             help_tab: 0,
             help_top: 0,
@@ -236,8 +248,56 @@ impl App {
                 .expect("non-root node has a parent");
         }
         self.table = None;
+        self.table_root = None;
+        self.table_stack.clear();
         self.horizontal = 0;
         self.rebuild(id);
+    }
+
+    fn open_table(&mut self, id: usize) {
+        self.table_root = Some(id);
+        self.table = Some(TableData::new(&self.doc, id));
+        self.table_selected = 0;
+        self.table_top = 0;
+        self.horizontal = 0;
+    }
+
+    fn drill_table(&mut self) {
+        let Some(root_id) = self.table_root else {
+            return;
+        };
+        let Some((id, selected, top, horizontal)) = self.table.as_ref().and_then(|table| {
+            table
+                .node_ids
+                .get(self.table_selected)
+                .copied()
+                .map(|id| (id, self.table_selected, self.table_top, self.horizontal))
+        }) else {
+            return;
+        };
+        if self.doc.nodes[id].children.is_empty() {
+            return;
+        }
+        self.table_stack.push(TableLevel {
+            root_id,
+            selected,
+            top,
+            horizontal,
+        });
+        self.open_table(id);
+    }
+
+    fn back_table(&mut self) {
+        if let Some(level) = self.table_stack.pop() {
+            self.open_table(level.root_id);
+            self.table_selected = level.selected;
+            self.table_top = level.top;
+            self.horizontal = level.horizontal;
+        } else {
+            self.table = None;
+            self.table_root = None;
+            self.horizontal = 0;
+        }
     }
 
     pub fn key(&mut self, key: KeyEvent) -> bool {
@@ -313,18 +373,13 @@ impl App {
             }
             Action::ToggleTable => {
                 if self.table.is_some() {
-                    self.table = None;
+                    self.drill_table();
                 } else {
-                    self.table = Some(TableData::new(&self.doc, self.current_id()));
-                    self.table_selected = 0;
-                    self.table_top = 0;
+                    self.table_stack.clear();
+                    self.open_table(self.current_id());
                 }
-                self.horizontal = 0;
             }
-            Action::Back => {
-                self.table = None;
-                self.horizontal = 0;
-            }
+            Action::Back => self.back_table(),
             Action::InspectRow => {
                 if let Some(id) = self
                     .table
@@ -338,6 +393,8 @@ impl App {
                         parent = self.doc.nodes[p].parent;
                     }
                     self.table = None;
+                    self.table_root = None;
+                    self.table_stack.clear();
                     self.horizontal = 0;
                     self.rebuild(id);
                 }
@@ -674,7 +731,7 @@ impl App {
         );
         frame.render_widget(
             Paragraph::new(format!(
-                " {} / {} move · {} table · {} themes · {} help · {} quit",
+                " {} / {} move · {} open JSON · {} themes · {} help · {} quit",
                 self.configuration.key_hint("viewer", "move_up"),
                 self.configuration.key_hint("viewer", "move_down"),
                 self.configuration.key_hint("viewer", "toggle_table"),
@@ -1058,7 +1115,10 @@ impl App {
                         (hint("viewer", "scroll_left"), "Scroll content left"),
                         (hint("viewer", "scroll_right"), "Scroll content right"),
                         (hint("viewer", "reset_scroll"), "Reset horizontal scroll"),
-                        (hint("viewer", "toggle_table"), "Toggle tree / table"),
+                        (
+                            hint("viewer", "toggle_table"),
+                            "Open selected JSON; t drills into embedded JSON",
+                        ),
                         (hint("viewer", "back"), "Return to tree; reset scroll"),
                     ],
                 );
@@ -1099,20 +1159,14 @@ impl App {
                 section(
                     "INSPECT A TABLE",
                     vec![
-                        (
-                            hint("viewer", "toggle_table"),
-                            "Open selected node as a table / return",
-                        ),
+                        (hint("viewer", "toggle_table"), "Open selected row's JSON"),
                         (
                             hint("table", "inspect_row"),
                             "Open selected row in the tree",
                         ),
                         (hint("table", "scroll_left"), "Scroll table left"),
                         (hint("table", "scroll_right"), "Scroll table right"),
-                        (
-                            hint("viewer", "back"),
-                            "Return to the original tree selection",
-                        ),
+                        (hint("viewer", "back"), "Return to the previous JSON level"),
                     ],
                 );
                 section(
@@ -1160,7 +1214,7 @@ impl App {
                         ),
                         (
                             self.configuration.mouse_hint("tree", "toggle_table"),
-                            "Toggle tree / table",
+                            "Open selected JSON",
                         ),
                         (
                             self.configuration.mouse_hint("tree", "move_up")
@@ -1487,6 +1541,35 @@ mod tests {
         assert!(app.table.is_none());
         assert_eq!(app.doc.value(app.current_id()), &json!({"name": "Grace"}));
         assert!(!app.collapsed.contains(&users));
+    }
+
+    #[test]
+    fn t_drills_into_embedded_json_and_escape_restores_each_level() {
+        let mut app = App::new(
+            Document::new(json!({"outer": {"inner": {"value": 1}}})),
+            "test".into(),
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.doc.nodes[app.current_id()].pointer, "/outer");
+
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.doc.nodes[app.table_root.unwrap()].pointer, "/outer");
+        assert_eq!(app.table.as_ref().unwrap().rows.len(), 1);
+
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(
+            app.doc.nodes[app.table_root.unwrap()].pointer,
+            "/outer/inner"
+        );
+        assert_eq!(app.table_stack.len(), 1);
+
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.doc.nodes[app.table_root.unwrap()].pointer, "/outer");
+        assert_eq!(app.table_stack.len(), 0);
+
+        press(&mut app, KeyCode::Esc);
+        assert!(app.table.is_none());
+        assert_eq!(app.doc.nodes[app.current_id()].pointer, "/outer");
     }
 
     #[test]
@@ -1865,7 +1948,7 @@ mod tests {
         app.mouse_at(click, start + Duration::from_millis(100));
         assert!(app.table.is_some(), "Shift+left-click opens table mode");
         assert_eq!(app.rows.len(), original_len);
-        // Shift+left-clicking a table row exits table mode.
+        // Shift+left-clicking a scalar table row does not drill into JSON.
         let table_click = MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: app.body.x + app.gutter + 5,
@@ -1873,10 +1956,9 @@ mod tests {
             modifiers: KeyModifiers::SHIFT,
         };
         app.mouse_at(table_click, start + Duration::from_millis(700));
-        assert!(
-            app.table.is_none(),
-            "Shift+left-click in table exits table mode"
-        );
+        assert!(app.table.is_some(), "a scalar row remains in table mode");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.table.is_none(), "Esc returns from table mode");
         // A triangle double-click still toggles the fold exactly once.
         click.modifiers = KeyModifiers::NONE;
         click.column = app.body.x + app.gutter;
