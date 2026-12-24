@@ -1,5 +1,9 @@
 # Release History
 
+## v0.1.7 - 2026-12-24
+
+- Show the application version in `--help` output.
+
 ## v0.1.6 - 2026-12-24
 
 - Add `examples/events.ndjson`, a complete line-delimited fixture with evolving fields, nested data, arrays, and a blank line.

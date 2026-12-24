@@ -2,7 +2,7 @@
 
 Machines With Thoughts JSON Viewer (`mwt-jv`) is a Rust terminal JSON viewer built with [Ratatui](https://ratatui.rs/) and Crossterm. Browse highlighted JSON, fold nested containers, or inspect any node as a table.
 
-Current version: **v0.1.6**. See the [release history](HISTORY.md) for changes and upgrade notes.
+Current version: **v0.1.7**. See the [release history](HISTORY.md) for changes and upgrade notes.
 
 ## Features
 
@@ -25,7 +25,7 @@ brew tap MachinesWithThoughts/mwt-jv-tap
 brew install --build-from-source machineswiththoughts/mwt-jv-tap/mwt-jv
 ```
 
-This formula builds the public v0.1.6 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
+This formula builds the public v0.1.7 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
 
 ### Cargo (macOS and Linux)
 

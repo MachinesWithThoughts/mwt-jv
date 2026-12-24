@@ -18,9 +18,7 @@ use std::{
     time::Duration,
 };
 
-const HELP: &str = "mwt-jv - interactive JSON terminal viewer
-
-USAGE
+const HELP: &str = "USAGE
   mwt-jv [OPTIONS] [FILE | -]
 
 INPUT
@@ -105,11 +103,18 @@ fn parse_document(text: &str, source: &str) -> Result<serde_json::Value, String>
     Ok(serde_json::Value::Array(records))
 }
 
+fn print_help() {
+    println!(
+        "mwt-jv {} - interactive JSON terminal viewer\n\n{HELP}",
+        build_info::VERSION
+    );
+}
+
 fn load() -> Result<Option<Input>, Box<dyn Error>> {
     let options = cli::Options::parse(std::env::args_os().skip(1))?;
     match options.action {
         cli::Action::Help => {
-            println!("{HELP}");
+            print_help();
             return Ok(None);
         }
         cli::Action::Version => {
@@ -139,7 +144,7 @@ fn load() -> Result<Option<Input>, Box<dyn Error>> {
     let config_path = options.config_path.map_or_else(config::default_path, Ok)?;
     let configuration = config::load_or_create(&config_path)?;
     if options.input.is_none() && io::stdin().is_terminal() {
-        println!("{HELP}");
+        print_help();
         return Ok(None);
     }
     let (text, source) = match options.input {

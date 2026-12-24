@@ -131,6 +131,10 @@ fn help_and_version_work_without_loading_or_changing_configuration() {
     for flag in ["--help", "-h"] {
         let output = sandbox.run(&[flag], None);
         let help = succeeded(&output);
+        assert!(help.starts_with(&format!(
+            "mwt-jv {} - interactive JSON terminal viewer",
+            env!("CARGO_PKG_VERSION")
+        )));
         assert!(help.contains("USAGE"));
         let theme_option = help.split_once("--theme NAME").unwrap().1;
         let theme_option = theme_option.split_once("--list-themes").unwrap().0;
