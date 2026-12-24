@@ -64,6 +64,10 @@ SHORTCUTS
   ? / F1                 Show all shortcuts.
   q / Ctrl+Q / Ctrl+C    Quit.
 
+FEEDBACK
+  Report bugs and request features:
+  https://github.com/MachinesWithThoughts/mwt-jv/issues
+
   Shortcuts above are defaults. Line numbers refer to pretty-printed JSON.";
 
 struct Input {

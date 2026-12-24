@@ -136,6 +136,7 @@ fn help_and_version_work_without_loading_or_changing_configuration() {
             env!("CARGO_PKG_VERSION")
         )));
         assert!(help.contains("USAGE"));
+        assert!(help.contains("https://github.com/MachinesWithThoughts/mwt-jv/issues"));
         let theme_option = help.split_once("--theme NAME").unwrap().1;
         let theme_option = theme_option.split_once("--list-themes").unwrap().0;
         assert!(theme_option.contains("https://tinted-theming.github.io/tinted-gallery/"));

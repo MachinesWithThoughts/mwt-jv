@@ -2,7 +2,7 @@
 
 Machines With Thoughts JSON Viewer (`mwt-jv`) is a Rust terminal JSON viewer built with [Ratatui](https://ratatui.rs/) and Crossterm. Browse highlighted JSON, fold nested containers, or inspect any node as a table.
 
-Current version: **v0.1.7**. See the [release history](HISTORY.md) for changes and upgrade notes.
+Current version: **v0.1.8**. See the [release history](HISTORY.md) for changes and upgrade notes.
 
 ## Features
 
@@ -25,7 +25,7 @@ brew tap MachinesWithThoughts/mwt-jv-tap
 brew install --build-from-source machineswiththoughts/mwt-jv-tap/mwt-jv
 ```
 
-This formula builds the public v0.1.7 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
+This formula builds the public v0.1.8 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
 
 ### Cargo (macOS and Linux)
 
@@ -106,6 +106,10 @@ The [`examples/caddy-access.log`](examples/caddy-access.log) fixture contains 10
 ```
 
 Select the root array, press **t**, and repeat **t** to expand all request and response fields one level at a time. Press **Esc** to back out one expansion level.
+
+### Nested table expansion
+
+Table mode handles nested objects and arrays progressively. Open an array with **t**, then press **t** again to expand every embedded object and array by one level. Column names show the path, such as `request.headers.Accept` or `request.headers.Accept[0]`. Fields present in some rows remain visible while missing values display as `—`; explicit `null` remains `null`. Press **Esc** to return one expansion level at a time. This works with regular JSON arrays and NDJSON input alike.
 
 ## Tree mode
 
@@ -196,23 +200,23 @@ Press **1** to show the root children, select one of these arrays, and press **t
 
 Use **Left / Right** to scroll wide JSON cells, **t** to open the selected JSON and repeatedly expand all embedded JSON fields by one level, **Enter** to inspect a row in the tree, and **Esc** to return one JSON level at a time. No input fields are discarded or rewritten.
 
-### Wider demo tables
+### Wide and nested table examples
 
-The bundled [demo JSON](examples/demo.json) also includes `wide_services` (12 records with many columns), `long_jobs` (64 pageable records), `grouped_headers` (long ASCII and Unicode headers, nulls, and missing values), and `long_values` (long descriptions and escaped text). Press **1**, select a node, and press **t**. Use **Left / Right** to scroll, **PageUp / PageDown** or **Ctrl+B / Ctrl+F** to page, and **Enter** to inspect a row.
+The bundled [demo JSON](examples/demo.json) includes `wide_services` with many columns, `long_jobs` with 64 pageable records, `grouped_headers` with long ASCII and Unicode names, and `long_values` with long descriptions and escaped text. Press **1**, select one of these arrays, and press **t**. Use **Left / Right** to move across columns, **PageUp / PageDown** or **Ctrl+B / Ctrl+F** to change pages, and **Enter** to inspect a row in the tree.
 
-### Table view screenshots
+### Table layouts
 
-Captured from the running **v0.1.1** application in a 128-column terminal using the **Nord** theme and the bundled [demo JSON](examples/demo.json). Try the same data locally:
+The screenshots below show the two table layouts used by the demo data. Run:
 
 ```sh
 ./run.sh --theme nord examples/demo.json
 ```
 
-Select `users` in the tree and press **t**. Each object becomes a row, with `contact.email` and `contact.city` grouped beneath the `contact` header. The third user's null contact appears as `—` in both sub-columns; line numbers and nesting depths remain visible beside every row.
+Select `users` in the tree and press **t**. Objects become rows, and matching `contact` fields appear as grouped `contact.email` and `contact.city` columns. A null contact displays `—` in both grouped cells.
 
 ![Users array in table mode, with id, name, role, active, and grouped contact email and city columns; null contact values appear as dashes.](docs/screenshots/table-users.png)
 
-Press **Esc**, select `mixed`, and press **t** to see the **Index / Value** layout. Numbers, strings, null, and nested JSON retain their syntax colors; the nested object stays intact in one cell. Press **Enter** on a row to inspect its node in the tree, or use **Left / Right** to scroll wider tables.
+Press **Esc**, select `mixed`, and press **t**. Mixed values use the **Index / Value** layout, preserving numbers, strings, null, and nested JSON in their original representations. Press **Enter** to inspect a row in the tree, or use **Left / Right** to scroll across the table.
 
 ![Mixed array in table mode, showing Index and Value columns containing 42, hello, null, and a nested object with an array.](docs/screenshots/table-mixed.png)
 

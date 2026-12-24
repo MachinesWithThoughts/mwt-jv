@@ -1,5 +1,10 @@
 # Release History
 
+## v0.1.8 - 2026-12-24
+
+- Add the GitHub issues link to the built-in help screen.
+- Rework table documentation and document NDJSON with progressive nested-table expansion.
+
 ## v0.1.7 - 2026-12-24
 
 - Show the application version in `--help` output.
