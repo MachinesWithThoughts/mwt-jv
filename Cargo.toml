@@ -20,6 +20,7 @@ include = [
     "/HISTORY.md",
     "/configuration.example.json",
     "/examples/demo.json",
+    "/examples/events.ndjson",
     "/examples/mismatched-fields.json",
     "/tests/e2e.rs",
     "/themes/NOTICE.md",

@@ -84,8 +84,8 @@ The viewer reads a JSON or NDJSON file, `-`, or piped standard input. Standard o
 NDJSON is detected automatically. A valid regular JSON document is opened unchanged. Otherwise, the viewer parses each non-empty line as one complete JSON value and presents those values as a root array. Blank lines are ignored, and a UTF-8 BOM on the first line is accepted.
 
 ```sh
-./run.sh events.ndjson
-cat events.ndjson | ./run.sh -
+./run.sh examples/events.ndjson
+cat examples/events.ndjson | ./run.sh -
 ```
 
 For example, this input:
@@ -97,7 +97,7 @@ For example, this input:
 {"event":"error","ok":false}
 ```
 
-appears as an array with three rows. Each record must fit on one physical line; pretty-printed multi-line JSON remains supported as a regular JSON document when it is one complete document. If a non-empty line is invalid, the error includes the source and physical line number. Empty or whitespace-only input is rejected.
+The complete [`examples/events.ndjson`](examples/events.ndjson) fixture contains start, progress, and finish records, evolving fields, a nested object, an array, and a blank line. It appears as an array with four rows. Each record must fit on one physical line; pretty-printed multi-line JSON remains supported as a regular JSON document when it is one complete document. If a non-empty line is invalid, the error includes the source and physical line number. Empty or whitespace-only input is rejected.
 
 ## Tree mode
 

@@ -1,0 +1,5 @@
+{"timestamp":"2026-12-24T13:00:00Z","event":"start","job_id":"job-1042","ok":true,"details":{"source":"api","attempt":1}}
+{"timestamp":"2026-12-24T13:00:02Z","event":"progress","job_id":"job-1042","percent":25,"details":{"source":"api","attempt":1},"tags":["import","priority"]}
+
+{"timestamp":"2026-12-24T13:00:08Z","event":"progress","job_id":"job-1042","percent":100,"details":{"source":"api","attempt":1},"tags":["import","priority"],"records":128}
+{"timestamp":"2026-12-24T13:00:09Z","event":"finish","job_id":"job-1042","ok":true,"duration_ms":842,"details":null}
