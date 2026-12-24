@@ -60,7 +60,7 @@ SHORTCUTS
   Left/Right, h/l        Collapse/expand in tree; scroll horizontally in table.
   Space/Enter            Fold/unfold a tree node (also double-click).
   0-9                    Expand to a nesting depth; the root is depth 0.
-  t                      Open selected JSON; repeat to drill into embedded JSON.
+  t                      Open selected JSON; repeat to expand all JSON fields one level.
   Esc                    Go back.
   T / F2                 Choose a theme.
   ? / F1                 Show all shortcuts.

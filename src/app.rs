@@ -39,7 +39,7 @@ pub struct App {
     pub table_selected: usize,
     pub table_top: usize,
     table_root: Option<usize>,
-    table_stack: Vec<TableLevel>,
+    table_depth: usize,
     pub help: bool,
     help_tab: usize,
     help_top: usize,
@@ -62,14 +62,6 @@ struct ThemePicker {
     selected: usize,
     filter: String,
     top: usize,
-}
-
-#[derive(Clone, Copy)]
-struct TableLevel {
-    root_id: usize,
-    selected: usize,
-    top: usize,
-    horizontal: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,7 +105,7 @@ impl App {
             table_selected: 0,
             table_top: 0,
             table_root: None,
-            table_stack: Vec::new(),
+            table_depth: 0,
             help: false,
             help_tab: 0,
             help_top: 0,
@@ -249,53 +241,65 @@ impl App {
         }
         self.table = None;
         self.table_root = None;
-        self.table_stack.clear();
+        self.table_depth = 0;
         self.horizontal = 0;
         self.rebuild(id);
     }
 
     fn open_table(&mut self, id: usize) {
         self.table_root = Some(id);
-        self.table = Some(TableData::new(&self.doc, id));
+        self.table_depth = 1;
+        self.table = Some(TableData::at_depth(&self.doc, id, self.table_depth));
         self.table_selected = 0;
         self.table_top = 0;
         self.horizontal = 0;
     }
 
-    fn drill_table(&mut self) {
+    fn rebuild_table(&mut self) {
         let Some(root_id) = self.table_root else {
             return;
         };
-        let Some((id, selected, top, horizontal)) = self.table.as_ref().and_then(|table| {
-            table
-                .node_ids
-                .get(self.table_selected)
-                .copied()
-                .map(|id| (id, self.table_selected, self.table_top, self.horizontal))
-        }) else {
+        let selected = self.table_selected;
+        let top = self.table_top;
+        self.table = Some(TableData::at_depth(&self.doc, root_id, self.table_depth));
+        let rows = self.table.as_ref().map_or(0, |table| table.rows.len());
+        self.table_selected = selected.min(rows.saturating_sub(1));
+        self.table_top = top.min(rows.saturating_sub(1));
+        self.horizontal = 0;
+    }
+
+    fn expand_table(&mut self) {
+        let Some(root_id) = self.table_root else {
             return;
         };
-        if self.doc.nodes[id].children.is_empty() {
-            return;
-        }
-        self.table_stack.push(TableLevel {
-            root_id,
-            selected,
-            top,
-            horizontal,
+        let next_depth = self.table_depth.saturating_add(1);
+        let next = TableData::at_depth(&self.doc, root_id, next_depth);
+        let changed = self.table.as_ref().is_none_or(|current| {
+            current.headers != next.headers
+                || current.sub_headers != next.sub_headers
+                || current.rows != next.rows
         });
-        self.open_table(id);
+        if changed {
+            self.table_depth = next_depth;
+            self.table = Some(next);
+            self.table_selected = self
+                .table_selected
+                .min(self.table.as_ref().unwrap().rows.len().saturating_sub(1));
+            self.table_top = self
+                .table_top
+                .min(self.table.as_ref().unwrap().rows.len().saturating_sub(1));
+            self.horizontal = 0;
+        }
     }
 
     fn back_table(&mut self) {
-        if let Some(level) = self.table_stack.pop() {
-            self.open_table(level.root_id);
-            self.table_selected = level.selected;
-            self.table_top = level.top;
-            self.horizontal = level.horizontal;
+        if self.table_depth > 1 {
+            self.table_depth -= 1;
+            self.rebuild_table();
         } else {
             self.table = None;
             self.table_root = None;
+            self.table_depth = 0;
             self.horizontal = 0;
         }
     }
@@ -373,9 +377,8 @@ impl App {
             }
             Action::ToggleTable => {
                 if self.table.is_some() {
-                    self.drill_table();
+                    self.expand_table();
                 } else {
-                    self.table_stack.clear();
                     self.open_table(self.current_id());
                 }
             }
@@ -394,7 +397,7 @@ impl App {
                     }
                     self.table = None;
                     self.table_root = None;
-                    self.table_stack.clear();
+                    self.table_depth = 0;
                     self.horizontal = 0;
                     self.rebuild(id);
                 }
@@ -1117,9 +1120,9 @@ impl App {
                         (hint("viewer", "reset_scroll"), "Reset horizontal scroll"),
                         (
                             hint("viewer", "toggle_table"),
-                            "Open selected JSON; t drills into embedded JSON",
+                            "Open selected JSON; repeat t expands all JSON fields one level",
                         ),
-                        (hint("viewer", "back"), "Return to tree; reset scroll"),
+                        (hint("viewer", "back"), "Return one JSON expansion level"),
                     ],
                 );
             }
@@ -1159,14 +1162,20 @@ impl App {
                 section(
                     "INSPECT A TABLE",
                     vec![
-                        (hint("viewer", "toggle_table"), "Open selected row's JSON"),
+                        (
+                            hint("viewer", "toggle_table"),
+                            "Expand all JSON fields one level",
+                        ),
                         (
                             hint("table", "inspect_row"),
                             "Open selected row in the tree",
                         ),
                         (hint("table", "scroll_left"), "Scroll table left"),
                         (hint("table", "scroll_right"), "Scroll table right"),
-                        (hint("viewer", "back"), "Return to the previous JSON level"),
+                        (
+                            hint("viewer", "back"),
+                            "Return to the previous JSON expansion",
+                        ),
                     ],
                 );
                 section(
@@ -1544,32 +1553,112 @@ mod tests {
     }
 
     #[test]
-    fn t_drills_into_embedded_json_and_escape_restores_each_level() {
+    fn t_progressively_expands_all_embedded_json_and_esc_backtracks() {
         let mut app = App::new(
-            Document::new(json!({"outer": {"inner": {"value": 1}}})),
+            Document::new(json!([{
+                "request": {
+                    "remote_ip": "127.0.0.1",
+                    "headers": {"Accept": ["*/*"]},
+                    "tls": {"version": 2}
+                },
+                "resp_headers": {"Content-Type": ["application/json"]},
+                "status": 200
+            }])),
             "test".into(),
         );
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.doc.nodes[app.current_id()].pointer, "/outer");
 
         press(&mut app, KeyCode::Char('t'));
-        assert_eq!(app.doc.nodes[app.table_root.unwrap()].pointer, "/outer");
-        assert_eq!(app.table.as_ref().unwrap().rows.len(), 1);
-
-        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.table_depth, 1);
         assert_eq!(
-            app.doc.nodes[app.table_root.unwrap()].pointer,
-            "/outer/inner"
+            app.table.as_ref().unwrap().headers,
+            ["request", "resp_headers", "status"]
         );
-        assert_eq!(app.table_stack.len(), 1);
 
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(app.doc.nodes[app.table_root.unwrap()].pointer, "/outer");
-        assert_eq!(app.table_stack.len(), 0);
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.table_depth, 2);
+        assert!(
+            app.table
+                .as_ref()
+                .unwrap()
+                .headers
+                .contains(&"request.remote_ip".into())
+        );
+        assert!(
+            app.table
+                .as_ref()
+                .unwrap()
+                .headers
+                .contains(&"resp_headers.Content-Type".into())
+        );
+        let table = app.table.as_ref().unwrap();
+        let column = |name: &str| {
+            table
+                .headers
+                .iter()
+                .position(|header| header == name)
+                .unwrap()
+        };
+        assert_eq!(table.rows[0][column("request.remote_ip")], "\"127.0.0.1\"");
+        assert_eq!(
+            table.rows[0][column("resp_headers.Content-Type")],
+            "[\"application/json\"]"
+        );
 
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.table_depth, 3);
+        assert!(
+            app.table
+                .as_ref()
+                .unwrap()
+                .headers
+                .contains(&"request.headers.Accept".into())
+        );
+        assert!(
+            app.table
+                .as_ref()
+                .unwrap()
+                .headers
+                .contains(&"request.tls.version".into())
+        );
+        let table = app.table.as_ref().unwrap();
+        let column = |name: &str| {
+            table
+                .headers
+                .iter()
+                .position(|header| header == name)
+                .unwrap()
+        };
+        assert_eq!(table.rows[0][column("request.headers.Accept")], "[\"*/*\"]");
+        assert_eq!(table.rows[0][column("request.tls.version")], "2");
+
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.table_depth, 4);
+        assert!(
+            app.table
+                .as_ref()
+                .unwrap()
+                .headers
+                .contains(&"request.headers.Accept[0]".into())
+        );
+        let table = app.table.as_ref().unwrap();
+        let column = |name: &str| {
+            table
+                .headers
+                .iter()
+                .position(|header| header == name)
+                .unwrap()
+        };
+        assert_eq!(
+            table.rows[0][column("request.headers.Accept[0]")],
+            "\"*/*\""
+        );
+
+        for depth in [3, 2, 1] {
+            press(&mut app, KeyCode::Esc);
+            assert_eq!(app.table_depth, depth);
+        }
         press(&mut app, KeyCode::Esc);
         assert!(app.table.is_none());
-        assert_eq!(app.doc.nodes[app.current_id()].pointer, "/outer");
     }
 
     #[test]

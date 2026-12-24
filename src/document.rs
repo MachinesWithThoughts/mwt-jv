@@ -140,6 +140,115 @@ pub struct TableData {
     pub header_widths: Vec<usize>,
 }
 
+#[derive(Clone)]
+enum PathSegment {
+    Key(String),
+    Index(usize),
+}
+
+#[derive(Clone)]
+struct ColumnPath {
+    label: String,
+    segments: Vec<PathSegment>,
+}
+
+fn expand_paths(
+    values: &[Option<&Value>],
+    label: String,
+    segments: Vec<PathSegment>,
+    depth: usize,
+    columns: &mut Vec<ColumnPath>,
+) {
+    let present: Vec<&Value> = values
+        .iter()
+        .filter_map(|value| *value)
+        .filter(|value| !value.is_null())
+        .collect();
+    if depth == 0 || present.is_empty() {
+        columns.push(ColumnPath { label, segments });
+        return;
+    }
+
+    if present.iter().all(|value| value.is_object())
+        && present
+            .iter()
+            .all(|value| !value.as_object().unwrap().is_empty())
+    {
+        let mut keys = Vec::new();
+        for value in &present {
+            for key in value.as_object().unwrap().keys() {
+                if !keys.contains(key) {
+                    keys.push(key.clone());
+                }
+            }
+        }
+        for key in keys {
+            let mut child_segments = segments.clone();
+            child_segments.push(PathSegment::Key(key.clone()));
+            let child_values = values
+                .iter()
+                .map(|value| value.and_then(|value| value.get(&key)))
+                .collect::<Vec<_>>();
+            let child_label = if label.is_empty() {
+                key
+            } else {
+                format!("{label}.{key}")
+            };
+            expand_paths(
+                &child_values,
+                child_label,
+                child_segments,
+                depth - 1,
+                columns,
+            );
+        }
+        return;
+    }
+
+    if present.iter().all(|value| value.is_array())
+        && present
+            .iter()
+            .all(|value| !value.as_array().unwrap().is_empty())
+    {
+        let length = present
+            .iter()
+            .map(|value| value.as_array().unwrap().len())
+            .max()
+            .unwrap();
+        for index in 0..length {
+            let mut child_segments = segments.clone();
+            child_segments.push(PathSegment::Index(index));
+            let child_values = values
+                .iter()
+                .map(|value| value.and_then(|value| value.get(index)))
+                .collect::<Vec<_>>();
+            expand_paths(
+                &child_values,
+                format!("{label}[{index}]"),
+                child_segments,
+                depth - 1,
+                columns,
+            );
+        }
+        return;
+    }
+
+    columns.push(ColumnPath { label, segments });
+}
+
+fn lookup_path<'a>(value: &'a Value, segments: &[PathSegment]) -> Option<&'a Value> {
+    let mut current = value;
+    for segment in segments {
+        current = match (segment, current) {
+            (_, Value::Null) => return Some(current),
+            (PathSegment::Key(key), Value::Object(map)) => map.get(key)?,
+            (PathSegment::Index(index), Value::Array(items)) => items.get(*index)?,
+            _ => return Some(current),
+        };
+    }
+    Some(current)
+}
+
 impl TableData {
     pub fn new(doc: &Document, id: usize) -> Self {
         let node = &doc.nodes[id];
@@ -188,6 +297,66 @@ impl TableData {
                     })
                     .collect();
                 Self::with_layout(keys, sub_headers, rows, node.children.clone())
+            }
+            Value::Object(_) => Self::values(doc, id, "Key"),
+            Value::Array(_) => Self::values(doc, id, "Index"),
+            value => Self::with_layout(
+                vec!["Value".into()],
+                vec![None],
+                vec![vec![value.to_string()]],
+                vec![id],
+            ),
+        }
+    }
+
+    pub fn at_depth(doc: &Document, id: usize, depth: usize) -> Self {
+        match doc.value(id) {
+            Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_object) => {
+                if depth <= 1 {
+                    return Self::new(doc, id);
+                }
+                let mut keys = Vec::new();
+                for item in items {
+                    for key in item.as_object().unwrap().keys() {
+                        if !keys.contains(key) {
+                            keys.push(key.clone());
+                        }
+                    }
+                }
+                if keys.is_empty() {
+                    return Self::values(doc, id, "Index");
+                }
+
+                let mut columns = Vec::new();
+                for key in keys {
+                    let values = items.iter().map(|item| item.get(&key)).collect::<Vec<_>>();
+                    expand_paths(
+                        &values,
+                        key.clone(),
+                        vec![PathSegment::Key(key)],
+                        depth - 1,
+                        &mut columns,
+                    );
+                }
+                let rows = items
+                    .iter()
+                    .map(|item| {
+                        columns
+                            .iter()
+                            .map(|column| {
+                                lookup_path(item, &column.segments)
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "—".into())
+                            })
+                            .collect()
+                    })
+                    .collect();
+                Self::with_layout(
+                    columns.iter().map(|column| column.label.clone()).collect(),
+                    vec![None; columns.len()],
+                    rows,
+                    doc.nodes[id].children.clone(),
+                )
             }
             Value::Object(_) => Self::values(doc, id, "Key"),
             Value::Array(_) => Self::values(doc, id, "Index"),
