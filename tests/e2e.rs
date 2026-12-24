@@ -226,6 +226,30 @@ fn valid_file_dash_prefixed_file_and_stdin_require_an_interactive_stdout() {
 }
 
 #[test]
+fn ndjson_file_and_stdin_are_loaded_before_terminal_check() {
+    let sandbox = Sandbox::new();
+    fs::write(
+        sandbox.root.join("events.ndjson"),
+        "{\"id\":1}\n\n{\"id\":2}\n",
+    )
+    .unwrap();
+    for (args, input) in [
+        (vec!["events.ndjson"], None),
+        (vec!["-"], Some("{\"id\":1}\n{\"id\":2}\n")),
+    ] {
+        failed(
+            &sandbox.run(&args, input),
+            "Interactive viewer requires a terminal on stdout",
+        );
+    }
+    fs::write(sandbox.root.join("broken.ndjson"), "{\"id\":1}\n{broken\n").unwrap();
+    failed(
+        &sandbox.run(&["broken.ndjson"], None),
+        "Invalid JSON in broken.ndjson at line 2",
+    );
+}
+
+#[test]
 fn cached_gallery_selection_and_listing_work_without_curl_and_preserve_preferences() {
     let sandbox = Sandbox::new();
     let cache = sandbox.cache_theme("e2e-offline");

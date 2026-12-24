@@ -25,7 +25,8 @@ USAGE
 
 INPUT
   FILE                   Open a JSON file.
-  -                      Read JSON from stdin (also used when input is piped).
+  -                      Read JSON or NDJSON from stdin (also used when input is piped).
+  NDJSON files contain one JSON value per non-empty line and are shown as a root array.
   The interactive viewer requires stdout to be a terminal.
 
 OPTIONS
@@ -74,6 +75,34 @@ struct Input {
     catalog: theme::Catalog,
     configuration: config::Configuration,
     config_path: std::path::PathBuf,
+}
+
+fn parse_document(text: &str, source: &str) -> Result<serde_json::Value, String> {
+    if let Ok(value) = serde_json::from_str(text) {
+        return Ok(value);
+    }
+
+    let mut records = Vec::new();
+    for (line_number, line) in text.lines().enumerate() {
+        let mut line = line.trim();
+        if line_number == 0 {
+            line = line.strip_prefix('\u{feff}').unwrap_or(line).trim();
+        }
+        if line.is_empty() {
+            continue;
+        }
+        let value = serde_json::from_str(line).map_err(|error| {
+            format!(
+                "Invalid JSON in {source} at line {}: {error}",
+                line_number + 1
+            )
+        })?;
+        records.push(value);
+    }
+    if records.is_empty() {
+        return Err(format!("Invalid JSON in {source}: no JSON values found"));
+    }
+    Ok(serde_json::Value::Array(records))
 }
 
 fn load() -> Result<Option<Input>, Box<dyn Error>> {
@@ -130,8 +159,7 @@ fn load() -> Result<Option<Input>, Box<dyn Error>> {
             (text, path.to_string_lossy().into_owned())
         }
     };
-    let value =
-        serde_json::from_str(&text).map_err(|e| format!("Invalid JSON in {source}: {e}"))?;
+    let value = parse_document(&text, &source)?;
     let requested = options.theme.as_deref().unwrap_or(&configuration.theme);
     let catalog = theme::Catalog::load(Some(requested))?;
     let theme_index = catalog
@@ -208,5 +236,40 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("mwt-jv: {error}");
         std::process::exit(1);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_regular_json_without_wrapping_it() {
+        assert_eq!(
+            parse_document(" {\"a\": 1}\n", "data.json").unwrap(),
+            json!({"a": 1})
+        );
+    }
+
+    #[test]
+    fn parses_ndjson_into_a_root_array_and_skips_blank_lines() {
+        assert_eq!(
+            parse_document("\u{feff}{\"id\":1}\n\n {\"id\":2}\r\n", "events.ndjson").unwrap(),
+            json!([{"id": 1}, {"id": 2}])
+        );
+    }
+
+    #[test]
+    fn reports_the_ndjson_source_line_for_invalid_records() {
+        let error = parse_document("{\"id\":1}\n{broken\n", "events.ndjson").unwrap_err();
+        assert!(error.starts_with("Invalid JSON in events.ndjson at line 2:"));
+    }
+
+    #[test]
+    fn rejects_empty_input() {
+        assert_eq!(
+            parse_document("\n  \t\n", "empty.ndjson").unwrap_err(),
+            "Invalid JSON in empty.ndjson: no JSON values found"
+        );
     }
 }

@@ -2,7 +2,7 @@
 
 Machines With Thoughts JSON Viewer (`mwt-jv`) is a Rust terminal JSON viewer built with [Ratatui](https://ratatui.rs/) and Crossterm. Browse highlighted JSON, fold nested containers, or inspect any node as a table.
 
-Current version: **v0.1.3**. See the [release history](HISTORY.md) for changes and upgrade notes.
+Current version: **v0.1.4**. See the [release history](HISTORY.md) for changes and upgrade notes.
 
 ## Features
 
@@ -11,7 +11,7 @@ Current version: **v0.1.3**. See the [release history](HISTORY.md) for changes a
 - **Navigate your way.** Use the mouse, arrow keys, Vim-style movement, page shortcuts, and configurable key and mouse bindings.
 - **Make it readable.** Choose from 30 bundled themes, preview palettes live in the searchable picker, and save your preference.
 - **Bring gallery colors offline.** Download Base16, Base24, and Tinted8 palettes from the Tinted Themes Gallery and reuse cached themes without a connection.
-- **Keep your input untouched.** Open a local file or pipe JSON through standard input; the viewer never modifies the document.
+- **Keep your input untouched.** Open JSON or newline-delimited JSON (NDJSON) from a local file or standard input; the viewer never modifies the document.
 - **Get help in context.** Open grouped, scrollable help with your configured shortcuts highlighted.
 
 ## Install
@@ -25,7 +25,7 @@ brew tap MachinesWithThoughts/mwt-jv-tap
 brew install --build-from-source machineswiththoughts/mwt-jv-tap/mwt-jv
 ```
 
-This formula builds the public v0.1.3 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
+This formula builds the public v0.1.4 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
 
 ### Cargo (macOS and Linux)
 
@@ -77,7 +77,27 @@ cat examples/demo.json | ./target/release/mwt-jv
 ./target/release/mwt-jv --help
 ```
 
-The viewer reads a file, `-`, or piped standard input. Standard output must be a terminal. Input is read locally and never modified. Invalid input produces an error with its source line and column before entering the terminal UI.
+The viewer reads a JSON or NDJSON file, `-`, or piped standard input. Standard output must be a terminal. Input is read locally and never modified. A regular JSON document keeps its original shape; if whole-document parsing fails, the viewer treats each non-empty line as one JSON value and presents the records as a root array. Invalid JSON reports its source line before entering the terminal UI.
+
+## Newline-delimited JSON (NDJSON)
+
+NDJSON is detected automatically. A valid regular JSON document is opened unchanged. Otherwise, the viewer parses each non-empty line as one complete JSON value and presents those values as a root array. Blank lines are ignored, and a UTF-8 BOM on the first line is accepted.
+
+```sh
+./run.sh events.ndjson
+cat events.ndjson | ./run.sh -
+```
+
+For example, this input:
+
+```text
+{"event":"start","ok":true}
+{"event":"finish","ok":true}
+
+{"event":"error","ok":false}
+```
+
+appears as an array with three rows. Each record must fit on one physical line; pretty-printed multi-line JSON remains supported as a regular JSON document when it is one complete document. If a non-empty line is invalid, the error includes the source and physical line number. Empty or whitespace-only input is rejected.
 
 ## Tree mode
 

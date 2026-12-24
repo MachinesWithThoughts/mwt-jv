@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add automatic NDJSON input detection: non-empty lines become a root array after regular JSON parsing fails; blank lines and a leading UTF-8 BOM are accepted, with physical line errors.
 - Explain top-level missing/additional fields, nested shape and key-order mismatches, null handling, and mixed-type table fallbacks in the README, with a complete `examples/mismatched-fields.json` walkthrough. No table behavior changes.
 
 ## v0.1.3
