@@ -18,14 +18,14 @@ Current version: **v0.1.8**. See the [release history](HISTORY.md) for changes a
 
 ### Homebrew (macOS and Linux)
 
-Install from the [public Machines With Thoughts tap](https://github.com/MachinesWithThoughts/homebrew-mwt-jv-tap), without a source checkout or private repository:
+Install from the [public Machines With Thoughts tap](https://github.com/MachinesWithThoughts/homebrew-tap), without a source checkout or private repository:
 
 ```sh
-brew tap MachinesWithThoughts/mwt-jv-tap
-brew install --build-from-source machineswiththoughts/mwt-jv-tap/mwt-jv
+brew tap MachinesWithThoughts/tap
+brew install --build-from-source machineswiththoughts/tap/mwt-jv
 ```
 
-This formula builds the public v0.1.8 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and migration from the previous tap. Publishing the formula does not imply platform testing has completed.
+This formula builds the public v0.1.8 source tag using Homebrew's Rust build dependency; no prebuilt bottles are provided. See the tap README for formula trust requirements, manual tests, and guidance for existing installations. The original `machineswiththoughts/mwt-jv-tap` remains supported; existing users do not need to switch. Publishing the formula does not imply platform testing has completed.
 
 ### Cargo (macOS and Linux)
 
